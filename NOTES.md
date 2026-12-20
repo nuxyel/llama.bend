@@ -2109,3 +2109,14 @@ so I measured it.
   `0x416b2bfcb6bd16cfa80f73aac34dd6c2`): the layer in arrays above, the same API and bits as 0.3.0.0. Checked from a
   folder outside the repository: `demo/hello.bend` with its three imports at `bend-ml-llama@0.3.1.0/` prints
   transformers' 128 tokens. The READMEs point at it.
+
+## 2026-12-20: v1.7.0
+
+- PR #22, CI green, merged as afc0f15, tag `v1.7.0`, GitHub release: the layer in arrays with `bend-ml-llama@0.3.1.0`,
+  running without Python, and the release watch's issue. The README and BENCHMARK keep their numbers until the idle
+  round.
+- **Band depth, after the arrays.** Busy machine (load up to 4), `depth_in` forced to 2, 3 and 4 (4, 8 and 16 bands)
+  at 4, 8 and 16 threads, 48 tokens, two runs: on the 135M every depth is within 26.8-28.6 ms at 4 threads and the
+  rule's own choice is within noise of the best at 8 and 16 (16 threads with 16 bands: 28.6 ms, 4 threads with 4:
+  27.7); on the 360M the rule's choice is the best at 16 threads (55-61 ms against 77-108 with fewer bands). The rule
+  stays; the gap between 4 and 16 threads is mostly gone with the lists.
