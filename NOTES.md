@@ -2017,5 +2017,8 @@ so I measured it.
 - **Gates.** `make check-prep` (`prep-bend`, then `cmp` against `prep.py`'s files): the four files are the same on all
   six models. A config with a bias, `gelu`, an untied head and a 17-digit epsilon gets those four errors and no
   `cfg.txt`. One thread, busy machine: 0.36 s and 79 MB for the 135M.
-- **Left.** Publish bend-ml-json and import it from BendHub; then `make fetch` can run `prep-bend` in place of
-  `prepared/`'s copies, and the `no-python` CI job can check it.
+- **Then, the same day.** bend-ml-json is on BendHub (`bend-ml-json@0.1.0.0`, bend-ml's v1.13.0) and `prep.bend`
+  imports it from there. `scripts/fetch.sh` also downloads `config.json` and `tokenizer.json` at the pinned revision,
+  each checked by its SHA256 (2 MB more), and the `no-python` CI job runs `make check-prep` after `make bench`: the
+  Bend prep must write `prepared/`'s four files again, with Python hidden. `prepared/` stays, so `make bench` does not
+  wait on a build of the prep.
