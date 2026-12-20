@@ -946,28 +946,349 @@ def block(+c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -room
                     +y = list.add(x1, m)
                     BR{y, kv2, LW{ln1, wq, wk, wv, wo, ln2, wg, wu, wd}, Act{n1, q, k, v, flat(qs), flat(ks), at, a, n2, m, y}}))))))))
 
-# block for generation: the same computation, with the activations left empty. Generation never reads them, and
-# building them (the copies of the rotated heads among them) cost about a fifth of each token on 16 threads (found by
-# Mathews Fernando's bend-lint, unused_result). It is a copy of block's body, not a flag in it: a flag that chooses
-# after the computation keeps every intermediate alive to the end, and that measured slower than building them.
+# =====================================================================================================
+# Generation's layer with its vectors in arrays (block_gen). The same operations in the same order as block's lists,
+# so the same bits (make bits, reference/test_gen.py); a token is 41-50% faster on 16 threads and about 9% on one
+# (llama.bend NOTES, 2026-12-20). Numeric code, tested, not proved: no law reads these values.
+# =====================================================================================================
+
+# the product's output, one array per band, in row order
+type VT is Type:
+  VLeaf{a: Array<F32>, n: Nat}
+  VNode{l: VT, r: VT}
+
+type BA<-r: Nat, -c: Nat> is Type:
+  BA{b: TA.Bands<r, c>, y: VT}
+
+def ba_leaf(-r: Nat, -c: Nat, +n: Nat, g: TA.G) -> BA<r, c>:
+  match g:
+    case TA.G{x, w, y}:
+      BA{TA.BLeaf{TA.Mat{w}}, VLeaf{y, n}}
+
+def amv_mat(-r: Nat, +c: Nat, +rr: Nat, x: Array<F32>, m: TA.Mat<r, c>) -> BA<r, c>:
+  match m:
+    case TA.Mat{w}:
+      ba_leaf(r, c, rr, TA.gemm(1n, rr, c, U32.from_nat(c), 1, 1, U32.from_nat(c), x, w, Array.new(F32, TA.cap_depth(rr), 0.0)))
+
+def ba_join(-r: Nat, -c: Nat, p: BA<TA.half(r), c>, q: BA<Nat.sub(r, TA.half(r)), c>) -> BA<r, c>:
+  match p q:
+    case BA{bx, yx} BA{by, yy}:
+      BA{TA.BNode{bx, by}, VNode{yx, yy}}
+
+def amv(+c: Nat, -r: Nat, b: TA.Bands<r, c>, +rr: Nat, -e: {rr == r : Nat}, xp: Array<F32> & Array<F32>) -> BA<r, c>:
+  match b xp:
+    case TA.BLeaf{m} Tuple{x, x2}:
+      amv_mat(r, c, rr, x, m)
+    case TA.BNode{bx, by} Tuple{x1, x2}:
+      p q = amv(c, TA.half(r), bx, TA.half(rr), TA.eq_half(rr, r, e), Array.clone(F32, x1)) amv(c, Nat.sub(r, TA.half(r)), by, Nat.sub(rr, TA.half(rr)), TA.eq_rest(rr, r, e), Array.clone(F32, x2))
+      ba_join(r, c, p, q)
+
+# d[j..j+n) = s[i..i+n); r is the pending read of s[i]
+def cp(n: Nat, +i: U32, +j: U32, r: Array<F32> & F32, d: Array<F32>) -> Array<F32>:
+  match n r:
+    case 0n Tuple{s, v}:
+      d
+    case 1n+p Tuple{s, +v}:
+      cp(p, (i + 1 : U32), (j + 1 : U32), Array.get(F32, s, (i + 1 : U32)), Array.set(F32, d, j, v))
+
+type DO is Type:
+  DO{d: Array<F32>, o: U32}
+
+def vleaf(a: Array<F32>, +n: Nat, o: DO) -> DO:
+  match o:
+    case DO{d, +off}:
+      DO{cp(n, 0, off, Array.get(F32, a, 0), d), (off + U32.from_nat(n) : U32)}
+
+def vflat(v: VT, o: DO) -> DO:
+  match v:
+    case VLeaf{a, +n}:
+      vleaf(a, n, o)
+    case VNode{l, r}:
+      vflat(r, vflat(l, o))
+
+def DO.d(o: DO) -> Array<F32>:
+  match o:
+    case DO{d, off}:
+      d
+
+def mva.fin(-B: Type, -r: Nat, -k: Nat, +rr: Nat, ba: BA<r, k>, x: Array<F32>, then: TA.Bands<r, k> -> Array<F32> -> Array<F32> -> B) -> B:
+  match ba:
+    case BA{w, y}:
+      then(w, x, DO.d(vflat(y, DO{Array.new(F32, TA.cap_depth(rr), 0.0), 0})))
+
+def mva.go(-B: Type, +r: Nat, +k: Nat, w: TA.Bands<r, k>, xp: Array<F32> & Array<F32>, then: TA.Bands<r, k> -> Array<F32> -> Array<F32> -> B) -> B:
+  match xp:
+    case Tuple{x1, x2}:
+      mva.fin(B, r, k, r, amv(k, r, w, r, {==}, Array.clone(F32, x1)), x2, then)
+
+# y = W · x with x and y arrays; x is handed back
+def mva(-B: Type, +r: Nat, +k: Nat, w: TA.Bands<r, k>, x: Array<F32>, then: TA.Bands<r, k> -> Array<F32> -> Array<F32> -> B) -> B:
+  mva.go(B, r, k, w, Array.clone(F32, x), then)
+
+# ---- element-wise loops: a non-recursive step, then a tail loop over it ----
+
+type AA is Type:
+  AA{a: Array<F32>, b: Array<F32>}
+
+# s[i] = x[i]^2
+def sq2(+i: U32, r: Array<F32> & F32, s: Array<F32>) -> AA:
+  match r:
+    case Tuple{x, +v}:
+      AA{x, Array.set(F32, s, i, (v * v : F32))}
+
+def sqs(n: Nat, +i: U32, p: AA) -> AA:
+  match n p:
+    case 0n _:
+      p
+    case 1n+q AA{x, s}:
+      sqs(q, (i + 1 : U32), sq2(i, Array.get(F32, x, i), s))
+
+# s[i] = s[2i] + s[2i+1]
+def pw2(+i: U32, +a: F32, r: Array<F32> & F32) -> Array<F32>:
+  match r:
+    case Tuple{s, +b}:
+      Array.set(F32, s, i, (a + b : F32))
+
+def pw1(+i: U32, r: Array<F32> & F32) -> Array<F32>:
+  match r:
+    case Tuple{s, +a}:
+      pw2(i, a, Array.get(F32, s, ((2 * i : U32) + 1 : U32)))
+
+def prs(k: Nat, +i: U32, s: Array<F32>) -> Array<F32>:
+  match k:
+    case 0n:
+      s
+    case 1n+p:
+      prs(p, (i + 1 : U32), pw1(i, Array.get(F32, s, (2 * i : U32))))
+
+# s[j] = s[i]
+def mv1(+j: U32, r: Array<F32> & F32) -> Array<F32>:
+  match r:
+    case Tuple{s, +v}:
+      Array.set(F32, s, j, v)
+
+def odd_mv(odd: Bool, +m: U32, s: Array<F32>) -> Array<F32>:
+  match odd:
+    case True{}:
+      mv1(U32.shr(m), Array.get(F32, s, (m - 1 : U32)))
+    case False{}:
+      s
+
+def F32.of(r: Array<F32> & F32) -> F32:
+  match r:
+    case Tuple{s, +v}:
+      v
+
+# pair_sums repeated until one number is left, on the first m numbers of s (tree_sum's order)
+def tsum(fuel: Nat, one: Bool, +m: U32, s: Array<F32>) -> F32:
+  match fuel one:
+    case _ True{}:
+      F32.of(Array.get(F32, s, 0))
+    case 0n False{}:
+      0.0
+    case 1n+p False{}:
+      tsum(p, U32.is_eq((U32.shr(m) + U32.and(m, 1) : U32), 1), (U32.shr(m) + U32.and(m, 1) : U32), odd_mv(U32.is_eq(U32.and(m, 1), 1), m, prs(U32.to_nat(U32.shr(m)), 0, s)))
+
+# y[i] = g[i] * (k * x[i])
+def nm3(+i: U32, +k: F32, +xv: F32, r: Array<F32> & F32, y: Array<F32>) -> AA:
+  match r:
+    case Tuple{g, +gv}:
+      AA{g, Array.set(F32, y, i, (gv * (k * xv : F32) : F32))}
+
+type AAA is Type:
+  AAA{a: Array<F32>, b: Array<F32>, c: Array<F32>}
+
+def nm2b(gy: AA, x: Array<F32>) -> AAA:
+  match gy:
+    case AA{g, y}:
+      AAA{x, g, y}
+
+def nm2(+i: U32, +k: F32, r: Array<F32> & F32, g: Array<F32>, y: Array<F32>) -> AAA:
+  match r:
+    case Tuple{x, +xv}:
+      nm2b(nm3(i, k, xv, Array.get(F32, g, i), y), x)
+
+def nms(n: Nat, +i: U32, +k: F32, t: AAA) -> AAA:
+  match n t:
+    case 0n _:
+      t
+    case 1n+p AAA{x, g, y}:
+      nms(p, (i + 1 : U32), k, nm2(i, k, Array.get(F32, x, i), g, y))
+
+def rms_k(+c: Cfg, +s: F32) -> F32:
+  (1.0 / F32.sqrt(((s / F32.from_nat(Cfg.dim(c)) : F32) + Cfg.eps(c) : F32)) : F32)
+
+def rms_fin(+c: Cfg, xs: AA, g: Array<F32>) -> AAA:
+  match xs:
+    case AA{x, s}:
+      nms(Cfg.dim(c), 0, rms_k(c, tsum(Cfg.dim(c), U32.is_eq(U32.from_nat(Cfg.dim(c)), 1), U32.from_nat(Cfg.dim(c)), s)), AAA{x, g, Array.new(F32, TA.cap_depth(Cfg.dim(c)), 0.0)})
+
+# RMSNorm on arrays: x and g handed back, and y
+def rms_a(+c: Cfg, x: Array<F32>, g: Array<F32>) -> AAA:
+  rms_fin(c, sqs(Cfg.dim(c), 0, AA{x, Array.new(F32, TA.cap_depth(Cfg.dim(c)), 0.0)}), g)
+
+# a[i] = a[i] + b[i]
+def ad2(+i: U32, +av: F32, r: Array<F32> & F32, a: Array<F32>) -> AA:
+  match r:
+    case Tuple{b, +bv}:
+      AA{Array.set(F32, a, i, (av + bv : F32)), b}
+
+def ad1(+i: U32, r: Array<F32> & F32, b: Array<F32>) -> AA:
+  match r:
+    case Tuple{a, +av}:
+      ad2(i, av, Array.get(F32, b, i), a)
+
+def adds(n: Nat, +i: U32, p: AA) -> AA:
+  match n p:
+    case 0n _:
+      p
+    case 1n+q AA{a, b}:
+      adds(q, (i + 1 : U32), ad1(i, Array.get(F32, a, i), b))
+
+def AA.a(p: AA) -> Array<F32>:
+  match p:
+    case AA{a, b}:
+      a
+
+# a + b element by element, in a's array
+def add_a(+n: Nat, a: Array<F32>, b: Array<F32>) -> Array<F32>:
+  AA.a(adds(n, 0, AA{a, b}))
+
+# g[i] = silu(g[i]) * u[i]
+def sw2(+i: U32, +gv: F32, r: Array<F32> & F32, g: Array<F32>) -> AA:
+  match r:
+    case Tuple{u, +uv}:
+      AA{Array.set(F32, g, i, (silu(gv) * uv : F32)), u}
+
+def sw1(+i: U32, r: Array<F32> & F32, u: Array<F32>) -> AA:
+  match r:
+    case Tuple{g, +gv}:
+      sw2(i, gv, Array.get(F32, u, i), g)
+
+def sws(n: Nat, +i: U32, p: AA) -> AA:
+  match n p:
+    case 0n _:
+      p
+    case 1n+q AA{g, u}:
+      sws(q, (i + 1 : U32), sw1(i, Array.get(F32, g, i), u))
+
+def swiglu_a(+n: Nat, g: Array<F32>, u: Array<F32>) -> Array<F32>:
+  AA.a(sws(n, 0, AA{g, u}))
+
+# list <-> array at the edges
+def to_a(+n: Nat, +xs: List<&2, F32>) -> Array<F32>:
+  TA.fill_list(xs, 0, Array.new(F32, TA.cap_depth(n), 0.0))
+
+def al_l(al: TA.AL) -> List<&2, F32>:
+  match al:
+    case TA.AL{d, l}:
+      l
+
+def to_l(n: Nat, a: Array<F32>) -> List<&2, F32>:
+  match n:
+    case 0n:
+      Nil{}
+    case 1n++p:
+      al_l(TA.read_l(p, U32.from_nat(p), Nil{}, Array.get(F32, a, U32.from_nat(p))))
+
+type A3 is Type:
+  A3{x: Array<F32>, n1: Array<F32>, g: Array<F32>}
+
+def AAA.then(-R: Type, t: AAA, k: Array<F32> -> Array<F32> -> Array<F32> -> R) -> R:
+  match t:
+    case AAA{a, b, c}:
+      k(a, b, c)
+
+
+# ---- RoPE in place on n heads of 2·half numbers: lo*cos + (-hi)*sin and hi*cos + lo*sin (rot_lo, rot_hi) ----
+
+def r4(+b: U32, +h: U32, +j: U32, +lo: F32, +hi: F32, q: Array<F32>, cs: Array<F32>, +c: F32, rs: Array<F32> & F32) -> AAA:
+  match rs:
+    case Tuple{sn, +s}:
+      AAA{Array.set(F32, Array.set(F32, q, (b + j : U32), ((lo * c : F32) + (F32.neg(hi) * s : F32) : F32)), ((b + h : U32) + j : U32), ((hi * c : F32) + (lo * s : F32) : F32)), cs, sn}
+
+def r3(+b: U32, +h: U32, +j: U32, +lo: F32, +hi: F32, q: Array<F32>, rc: Array<F32> & F32, sn: Array<F32>) -> AAA:
+  match rc:
+    case Tuple{cs, +c}:
+      r4(b, h, j, lo, hi, q, cs, c, Array.get(F32, sn, j))
+
+def r2(+b: U32, +h: U32, +j: U32, +lo: F32, rq: Array<F32> & F32, cs: Array<F32>, sn: Array<F32>) -> AAA:
+  match rq:
+    case Tuple{q, +hi}:
+      r3(b, h, j, lo, hi, q, Array.get(F32, cs, j), sn)
+
+def r1(+b: U32, +h: U32, +j: U32, rq: Array<F32> & F32, cs: Array<F32>, sn: Array<F32>) -> AAA:
+  match rq:
+    case Tuple{q, +lo}:
+      r2(b, h, j, lo, Array.get(F32, q, ((b + h : U32) + j : U32)), cs, sn)
+
+def rj(k: Nat, +b: U32, +h: U32, +j: U32, st: AAA) -> AAA:
+  match k st:
+    case 0n _:
+      st
+    case 1n+p AAA{q, cs, sn}:
+      rj(p, b, h, (j + 1 : U32), r1(b, h, j, Array.get(F32, q, (b + j : U32)), cs, sn))
+
+def rh(n: Nat, +b: U32, +h: U32, +hn: Nat, st: AAA) -> AAA:
+  match n:
+    case 0n:
+      st
+    case 1n+p:
+      rh(p, (b + (2 * h : U32) : U32), h, hn, rj(hn, b, h, 0, st))
+
+# the cosines and sines of a position as arrays
+def rot_a(+half: Nat, rt: Rot) -> AA:
+  match rt:
+    case Rot{+cs, +sn}:
+      AA{to_a(half, cs), to_a(half, sn)}
+
+# ---- n chunks of w numbers read from an array, in order (the heads attention reads) ----
+
+def chs(n: Nat, +w: U32, +wm1: Nat, +base: U32, acc: List<&2, List<&2, F32>>, al: TA.AL) -> List<&2, List<&2, F32>>:
+  match n al:
+    case 0n TA.AL{a, l}:
+      l <> acc
+    case 1n+p TA.AL{a, l}:
+      chs(p, w, wm1, (base - w : U32), l <> acc, TA.read_l(wm1, ((base - w : U32) + U32.from_nat(wm1) : U32), Nil{}, Array.get(F32, a, ((base - w : U32) + U32.from_nat(wm1) : U32))))
+
+def chunks_a(+n: Nat, +w: Nat, a: Array<F32>) -> List<&2, List<&2, F32>>:
+  chs(Nat.sub(n, 1n), U32.from_nat(w), Nat.sub(w, 1n), U32.from_nat(Nat.mul(Nat.sub(n, 1n), w)), Nil{}, TA.read_l(Nat.sub(w, 1n), U32.from_nat(Nat.sub(Nat.mul(n, w), 1n)), Nil{}, Array.get(F32, a, U32.from_nat(Nat.sub(Nat.mul(n, w), 1n)))))
+
+# a whole head as a Head: attention only joins lo and hi (group_att), so the head goes in hi with lo empty
+def as_heads(ls: List<&2, List<&2, F32>>) -> List<&2, Head>:
+  match ls:
+    case Nil{}:
+      Nil{}
+    case Con{l, t}:
+      Head{Nil{}, l} <> as_heads(t)
+
+def AA.then(-R: Type, p: AA, k: Array<F32> -> Array<F32> -> R) -> R:
+  match p:
+    case AA{a, b}:
+      k(a, b)
+
+# block for generation: the same computation on arrays, with the activations left empty. Generation never reads them,
+# and building them (the copies of the rotated heads among them) cost about a fifth of each token on 16 threads (found
+# by Mathews Fernando's bend-lint, unused_result). The input and the output stay lists, as the caller and attention's
+# score loop read them; the heads go to attention as lists read once from the rotated arrays.
 def block_gen(+c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -room: {True{} == TA.leb(1n+t, cap) : Bool}, +rt: Rot, +x: List<&2, F32>) -> BR<c, cap, t>:
   match lw:
     case LW{+ln1, wq, wk, wv, wo, +ln2, wg, wu, wd}:
-      +n1 = rmsnorm(c, x, ln1)
-      mv(BR<c, cap, t>, Cfg.dim(c), Cfg.dim(c), wq, n1, wq => +q =>
-        mv(BR<c, cap, t>, Cfg.kvw(c), Cfg.dim(c), wk, n1, wk => +k =>
-          mv(BR<c, cap, t>, Cfg.kvw(c), Cfg.dim(c), wv, n1, wv => +v =>
-            +qs = ropes(rt, heads(Cfg.heads(c), Cfg.half(c), q))
-            +ks = ropes(rt, heads(Cfg.kv(c), Cfg.half(c), k))
-            KA.then(BR<c, cap, t>, cap, 1n+t, attention(c, d, cap, t, qs, KV.push(c, cap, t, kv, room, joins(ks), chunks(Cfg.kv(c), Cfg.head(c), v))), kv2 => +at =>
-            mv(BR<c, cap, t>, Cfg.dim(c), Cfg.dim(c), wo, at, wo => +a =>
-              +x1 = list.add(x, a)
-              +n2 = rmsnorm(c, x1, ln2)
-              mv(BR<c, cap, t>, Cfg.ffn(c), Cfg.dim(c), wg, n2, wg => +g =>
-                mv(BR<c, cap, t>, Cfg.ffn(c), Cfg.dim(c), wu, n2, wu => +u =>
-                  mv(BR<c, cap, t>, Cfg.dim(c), Cfg.ffn(c), wd, swiglu(g, u), wd => +m =>
-                    +y = list.add(x1, m)
-                    BR{y, kv2, LW{ln1, wq, wk, wv, wo, ln2, wg, wu, wd}, Act{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}}))))))))
+      AAA.then(BR<c, cap, t>, rms_a(c, to_a(Cfg.dim(c), x), to_a(Cfg.dim(c), ln1)), xa => g1 => n1 =>
+      mva(BR<c, cap, t>, Cfg.dim(c), Cfg.dim(c), wq, n1, wq => n1 => qa =>
+        mva(BR<c, cap, t>, Cfg.kvw(c), Cfg.dim(c), wk, n1, wk => n1 => ka =>
+          mva(BR<c, cap, t>, Cfg.kvw(c), Cfg.dim(c), wv, n1, wv => n1 => va =>
+            AA.then(BR<c, cap, t>, rot_a(Cfg.half(c), rt), cs => sn =>
+            AAA.then(BR<c, cap, t>, rh(Cfg.heads(c), 0, U32.from_nat(Cfg.half(c)), Cfg.half(c), AAA{qa, cs, sn}), qr => cs => sn =>
+            AAA.then(BR<c, cap, t>, rh(Cfg.kv(c), 0, U32.from_nat(Cfg.half(c)), Cfg.half(c), AAA{ka, cs, sn}), kr => cs => sn =>
+            KA.then(BR<c, cap, t>, cap, 1n+t, attention(c, d, cap, t, as_heads(chunks_a(Cfg.heads(c), Cfg.head(c), qr)), KV.push(c, cap, t, kv, room, chunks_a(Cfg.kv(c), Cfg.head(c), kr), chunks_a(Cfg.kv(c), Cfg.head(c), va))), kv2 => +at =>
+            mva(BR<c, cap, t>, Cfg.dim(c), Cfg.dim(c), wo, to_a(Cfg.dim(c), at), wo => ata => a =>
+              AAA.then(BR<c, cap, t>, rms_a(c, add_a(Cfg.dim(c), xa, a), to_a(Cfg.dim(c), ln2)), x1 => g2 => n2 =>
+              mva(BR<c, cap, t>, Cfg.ffn(c), Cfg.dim(c), wg, n2, wg => n2 => ga =>
+                mva(BR<c, cap, t>, Cfg.ffn(c), Cfg.dim(c), wu, n2, wu => n2 => ua =>
+                  mva(BR<c, cap, t>, Cfg.dim(c), Cfg.ffn(c), wd, swiglu_a(Cfg.ffn(c), ga, ua), wd => hh => m =>
+                    +y = to_l(Cfg.dim(c), add_a(Cfg.dim(c), x1, m))
+                    BR{y, kv2, LW{ln1, wq, wk, wv, wo, ln2, wg, wu, wd}, Act{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}})))))))))))))
 
 # keep: block with the activations (the tests read them), or block_gen without them; chosen before anything is computed
 def block_k(keep: Bool, +c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -room: {True{} == TA.leb(1n+t, cap) : Bool}, +rt: Rot, +x: List<&2, F32>) -> BR<c, cap, t>:
@@ -1020,7 +1341,7 @@ def head_of(+c: Cfg, -cap: Nat, -t: Nat, +d: Nat, emb: TA.Bands<Cfg.vocab(c), Cf
   match r:
     case Run{+x, ls, cs, acts}:
       +nf = rmsnorm(c, x, lnf)
-      mv(Out<c, cap, t>, Cfg.vocab(c), Cfg.dim(c), emb, nf, emb => +lg => Out{lg, nf, acts, cs, Model{d, emb, ls, lnf}})
+      mva(Out<c, cap, t>, Cfg.vocab(c), Cfg.dim(c), emb, to_a(Cfg.dim(c), nf), emb => xa => la => Out{to_l(Cfg.vocab(c), la), nf, acts, cs, Model{d, emb, ls, lnf}})
 
 def forward.go(+keep: Bool, +c: Cfg, -cap: Nat, +t: Nat, -room: {True{} == TA.leb(1n+t, cap) : Bool}, +d: Nat, ls: List<&1, LW<c>>, +lnf: List<&2, F32>, cs: List<&1, KV<cap, t>>, r: TA.BRow<Cfg.vocab(c), Cfg.dim(c)>) -> Out<c, cap, t>:
   match r:

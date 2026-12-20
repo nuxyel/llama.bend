@@ -1987,3 +1987,125 @@ so I measured it.
   `test_gen.py` and `test_prompt.py` on the 360M and on the 1.7B; `test_chat_gen.py` and `test_chat_turns.py` on the
   360M-Instruct and on the 1.7B-Instruct; the emitted C has `par_att`'s two joins (`..._par_att_j0` and `_j3`).
   bend-lint 0.2.2: 0 findings, 14 suppressed.
+
+## 2026-11-25: running without Python (L7, first step)
+
+- **What.** `prepared/` holds the files `reference/prep.py` writes that the Bend programs read besides the weights:
+  the tokenizer tables `merges_num.txt` and `perm.txt` (443 KB and 1 KB, the same for the six models, which share one
+  `tokenizer.json`) and, per model, `cfg.txt` and `w/st.txt` (3 KB). `ids.txt` stays out: only the Python tests read
+  it. They carry SmolLM2's Apache-2.0 licence. `scripts/fetch.sh` (`make fetch`) copies them into `data/<MODEL>/` and
+  downloads `model.safetensors` at the revision `reference/models.py` pins, checked by the SHA256 the Hub lists for it
+  at that revision (the six checked against the Hub's API on 2026-11-25, and against the local downloads).
+  `scripts/setup.sh --bend-only` (`make setup-bend`) installs Bend alone. Running a model now takes Bend and 270 MB for
+  the 135M, against 1.6 GB with the venv.
+- **Gates.** `make check` compares the four files with what `prep.py` writes for the model it checks, so `prepared/`
+  cannot drift. A CI job, `no-python`, puts a `python` and a `python3` that fail on the PATH, then runs `make setup-bend
+  fetch bench` to "ok". Locally, in a copy of the tree with no venv: `make bench` gives the 128 tokens of
+  transformers (`ok`), and `--chat` on the 135M-Instruct answers "The capital of France is Paris."
+- **Left (second step).** The preparation itself in Bend: `config.json`, `tokenizer.json` and the safetensors header
+  are JSON, so a JSON reader first (one on BendHub if there is one, else a package of ours), then the question upstream.
+
+## 2026-12-19: the preparation in Bend (L7, second step, on a local branch)
+
+- **What.** `demo/prep.bend` writes `reference/prep.py`'s four files from a model's `hf/` folder with no Python:
+  `cfg.txt` (with `cfg_line`'s checks, which it prints and then leaves `cfg.txt` out), `st.txt` (each tensor's dtype,
+  shape and length checked against the config, then its offset), `perm.txt` and `merges_num.txt` (GPT-2's
+  bytes_to_unicode, the vocabulary into a Base `Map` in one walk, the merges' symbol table). The JSON is read by
+  bend-ml-json, a reader I wrote for this in bend-ml (local there too), imported from a sibling bend2-ml checkout until
+  it is on BendHub. Its F32 reader rounds `rms_norm_eps` and `rope_theta` exactly (one IEEE operation; off that path
+  it refuses instead of guessing).
+- **Gates.** `make check-prep` (`prep-bend`, then `cmp` against `prep.py`'s files): the four files are the same on all
+  six models. A config with a bias, `gelu`, an untied head and a 17-digit epsilon gets those four errors and no
+  `cfg.txt`. One thread, busy machine: 0.36 s and 79 MB for the 135M.
+- **Then, the same day.** bend-ml-json is on BendHub (`bend-ml-json@0.1.0.0`, bend-ml's v1.13.0) and `prep.bend`
+  imports it from there. `scripts/fetch.sh` also downloads `config.json` and `tokenizer.json` at the pinned revision,
+  each checked by its SHA256 (2 MB more), and the `no-python` CI job runs `make check-prep` after `make bench`: the
+  Bend prep must write `prepared/`'s four files again, with Python hidden. `prepared/` stays, so `make bench` does not
+  wait on a build of the prep.
+
+## 2026-12-20: the release workflow reports a failing checker (issue #21)
+
+- **What.** `.github/workflows/bend-release.yml` had failed every day since Bend 2.0.41 came out (2026-12-10) without
+  opening its issue. Its step runs under `-e` and pipefail, so the checker rejecting `llama/main.bend` on 2.0.41
+  (bendlang/bend#2420, `gqa_head`) ended the job before the issue step. Now each command's failure goes into the issue
+  (the checker's first lines, the bench's last ones).
+- **Check.** Run by hand on `devel`: it opened #21 with the checker's error, the two rejected programs that no longer
+  fail for their own reason and the bench's build error, all `gqa_head`'s. The scheduled run reads `main`, so it
+  takes this with the next release.
+
+## 2026-12-20: L10's probe, first step: how much a token spends outside the products
+
+- **Question.** L10 (the vectors as arrays) can only save what a token spends outside the matrix products. Before
+  writing the array path, I measured that part.
+- **How.** Two throwaway builds of `demo/gen.bend` (not committed): `mv` returns a list of r constants instead of the
+  product (the rest runs as before; the end-of-text stop is off so the run reaches its count), first with the head's
+  product kept, then without it too. 64 tokens after "Once upon a time", the program's own clock, two runs each,
+  alternated. **Busy machine** (load 1.5-3.7), Bend 2.0.40: the numbers are for the decision, not for the README.
+
+  | ms a token, 135M | 1 thread | 4 threads | 16 threads |
+  |---|---|---|---|
+  | as it is | 67.7 | 49.0 | 59.1 |
+  | the layers' products left out | 22.5 | 21.6 | 23.3 |
+  | every product left out | 10.3 | 14.1 | 18.6 |
+
+- **Reading.** Outside the products a token spends 10 ms on one thread (15%), and that part gets slower with threads:
+  14 ms on 4 and 19 ms on 16, 31% of the 16-thread token. So L10's ceiling is about 15% on one thread and about 30% on
+  16. The plan's estimate (15-25%) stands; the stop rule (under 10% on 16 threads) needs the array path to remove at
+  least a third of that part.
+- **And the products.** One thread spends 79% of its samples in `gemm` (perf, 128 tokens). The products take about
+  57 ms on one thread and still about 35-40 ms on 4 and 16: they scale less than 2x, and 16 threads are slower than
+  4 (59 against 49 ms). That floor is not L10's; it is the next question (the 7 parallel products a layer, 211 joins
+  a token, each with its clones of x, or the memory). The 1.7B scales 3x (BENCHMARK.md), so it hits the small models.
+- **Next.** The array path of one layer (RMSNorm, RoPE, SwiGLU, the residual and the products' output as arrays,
+  attention's input and output converted at its edge first), timed inside `demo/gen` against this baseline, then on an
+  idle machine.
+
+## 2026-12-20: L10's probe, second step: the layer's vectors in arrays
+
+- **What.** `block_gen` (generation's layer; `block`, which keeps the activations for the tests, is unchanged) with
+  its vectors in arrays: the input converted once, RMSNorm (squares, then `pair_sums` repeated in place, the same
+  order as `tree_sum`), the products with x as an array and each band's output kept in its own array, copied once into
+  the result instead of read back to a list and joined by `List.append` at every level, SwiGLU and both residuals as
+  tail loops, and the output converted back at the end. Attention keeps its lists for now: q, k and v go to lists
+  before RoPE, and attention's output comes back to an array. Plain Bend, no `@unsafe`: `bend` and `--verdict` pass on
+  the package with it. Local branch `l10-arrays` (one commit).
+- **Bits.** The same ids and logit bits as `devel` over 64 tokens on the 135M (4 threads) and over 32 on the 360M and
+  the 1.7B (16 threads); the 135M's 128 tokens are transformers'.
+- **Time.** Busy machine (load 1.6-2.1), 64 tokens on the 135M, three alternated runs each, ms a token:
+
+  | 135M | 1 thread | 4 threads | 16 threads |
+  |---|---|---|---|
+  | `devel` | 67.7 | 49.6 | 58.9 |
+  | arrays | 62.7 | 30.9 | 35.0 |
+
+  -7% on one thread, -38% on 4 and -41% on 16. One run each at 16 threads, 32 tokens: the 360M 100.2 → 58.8 ms, the
+  1.7B 278.4 → 189.0 ms.
+- **Reading.** More than the first step's ceiling (19 ms outside the products on 16 threads, 24 ms saved), because
+  the joins of the products' lists were counted in the products there: on 16 bands each output was appended four times
+  over. The stop rule (under 10% on 16 threads) is far behind. 16 threads are still slower than 4 on the 135M.
+- **Left.** The idle-machine numbers before any of this goes into the README; RoPE and attention's input in arrays;
+  the head's product and the argmax on an array; then whether it goes into the package as `block_gen` (it needs no
+  exception to the proof rules) or stays a lane beside it.
+
+## 2026-12-20: L10, the layer in arrays, on devel
+
+- **Then, the same night.** RoPE in place on the q and k arrays (rot_lo's and rot_hi's expressions), attention's heads
+  read once from the rotated arrays (attention only joins a head's two halves, so a head goes as `Head{Nil, head}`),
+  and `head_of`'s product (the embedding, 49,152 rows) into an array read back once. The same bits.
+- **Busy machine**, 135M, 64 tokens, three alternated runs, ms a token: `devel` before 67.6 / 48.3 / 58.4 on 1 / 4 /
+  16 threads, the first step 62.5 / 30.3 / 34.4, this one 61.2 / 26.3 / 29.3: -9%, -46% and -50%.
+- **Checklist** (`docs/release.md`, section 2) on this code: `make laws` (`ALL PROOFS CHECK` and `--verdict` on the
+  six files, both bad programs rejected), `make check` on the 135M (0 failures), `make bits` identical on 16 threads
+  and on one, `test_gen.py` on the 360M and the 1.7B and `test_chat_gen.py`, `test_chat_turns.py` on the
+  135M-Instruct (0 failures), `par_att`'s two joins in the emitted C. `GPU=off make bench`: transformers' tokens.
+  `forward`, `hello`, `layer_test`, `sample_test` and `gen_gpu` build.
+- **Merged into devel** (the two commits of `l10-arrays`). `block`, which keeps the activations for the tests, and
+  the prompt's pass (`prompt.bend`) still use lists. The package changed, so the next release bumps
+  `bend-ml-llama`; the README and BENCHMARK keep their numbers until the idle round.
+
+## 2026-12-20: bend-ml-llama 0.3.1.0 on BendHub
+
+- Published from `llama/` (`bend package.bend --publish bend-ml-llama@0.3.1.0`, 8 files, 190,417 bytes,
+  `0x416b2bfcb6bd16cfa80f73aac34dd6c2`): the layer in arrays above, the same API and bits as 0.3.0.0. Checked from a
+  folder outside the repository: `demo/hello.bend` with its three imports at `bend-ml-llama@0.3.1.0/` prints
+  transformers' 128 tokens. The READMEs point at it.
