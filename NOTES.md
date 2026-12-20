@@ -2022,3 +2022,40 @@ so I measured it.
   each checked by its SHA256 (2 MB more), and the `no-python` CI job runs `make check-prep` after `make bench`: the
   Bend prep must write `prepared/`'s four files again, with Python hidden. `prepared/` stays, so `make bench` does not
   wait on a build of the prep.
+
+## 2026-12-20: the release workflow reports a failing checker (issue #21)
+
+- **What.** `.github/workflows/bend-release.yml` had failed every day since Bend 2.0.41 came out (2026-12-10) without
+  opening its issue. Its step runs under `-e` and pipefail, so the checker rejecting `llama/main.bend` on 2.0.41
+  (bendlang/bend#2420, `gqa_head`) ended the job before the issue step. Now each command's failure goes into the issue
+  (the checker's first lines, the bench's last ones).
+- **Check.** Run by hand on `devel`: it opened #21 with the checker's error, the two rejected programs that no longer
+  fail for their own reason and the bench's build error, all `gqa_head`'s. The scheduled run reads `main`, so it
+  takes this with the next release.
+
+## 2026-12-20: L10's probe, first step: how much a token spends outside the products
+
+- **Question.** L10 (the vectors as arrays) can only save what a token spends outside the matrix products. Before
+  writing the array path, I measured that part.
+- **How.** Two throwaway builds of `demo/gen.bend` (not committed): `mv` returns a list of r constants instead of the
+  product (the rest runs as before; the end-of-text stop is off so the run reaches its count), first with the head's
+  product kept, then without it too. 64 tokens after "Once upon a time", the program's own clock, two runs each,
+  alternated. **Busy machine** (load 1.5-3.7), Bend 2.0.40: the numbers are for the decision, not for the README.
+
+  | ms a token, 135M | 1 thread | 4 threads | 16 threads |
+  |---|---|---|---|
+  | as it is | 67.7 | 49.0 | 59.1 |
+  | the layers' products left out | 22.5 | 21.6 | 23.3 |
+  | every product left out | 10.3 | 14.1 | 18.6 |
+
+- **Reading.** Outside the products a token spends 10 ms on one thread (15%), and that part gets slower with threads:
+  14 ms on 4 and 19 ms on 16, 31% of the 16-thread token. So L10's ceiling is about 15% on one thread and about 30% on
+  16. The plan's estimate (15-25%) stands; the stop rule (under 10% on 16 threads) needs the array path to remove at
+  least a third of that part.
+- **And the products.** One thread spends 79% of its samples in `gemm` (perf, 128 tokens). The products take about
+  57 ms on one thread and still about 35-40 ms on 4 and 16: they scale less than 2x, and 16 threads are slower than
+  4 (59 against 49 ms). That floor is not L10's; it is the next question (the 7 parallel products a layer, 211 joins
+  a token, each with its clones of x, or the memory). The 1.7B scales 3x (BENCHMARK.md), so it hits the small models.
+- **Next.** The array path of one layer (RMSNorm, RoPE, SwiGLU, the residual and the products' output as arrays,
+  attention's input and output converted at its edge first), timed inside `demo/gen` against this baseline, then on an
+  idle machine.
