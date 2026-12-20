@@ -2102,3 +2102,10 @@ so I measured it.
 - **Merged into devel** (the two commits of `l10-arrays`). `block`, which keeps the activations for the tests, and
   the prompt's pass (`prompt.bend`) still use lists. The package changed, so the next release bumps
   `bend-ml-llama`; the README and BENCHMARK keep their numbers until the idle round.
+
+## 2026-12-20: bend-ml-llama 0.3.1.0 on BendHub
+
+- Published from `llama/` (`bend package.bend --publish bend-ml-llama@0.3.1.0`, 8 files, 190,417 bytes,
+  `0x416b2bfcb6bd16cfa80f73aac34dd6c2`): the layer in arrays above, the same API and bits as 0.3.0.0. Checked from a
+  folder outside the repository: `demo/hello.bend` with its three imports at `bend-ml-llama@0.3.1.0/` prints
+  transformers' 128 tokens. The READMEs point at it.
