@@ -2086,3 +2086,19 @@ so I measured it.
 - **Left.** The idle-machine numbers before any of this goes into the README; RoPE and attention's input in arrays;
   the head's product and the argmax on an array; then whether it goes into the package as `block_gen` (it needs no
   exception to the proof rules) or stays a lane beside it.
+
+## 2026-12-20: L10, the layer in arrays, on devel
+
+- **Then, the same night.** RoPE in place on the q and k arrays (rot_lo's and rot_hi's expressions), attention's heads
+  read once from the rotated arrays (attention only joins a head's two halves, so a head goes as `Head{Nil, head}`),
+  and `head_of`'s product (the embedding, 49,152 rows) into an array read back once. The same bits.
+- **Busy machine**, 135M, 64 tokens, three alternated runs, ms a token: `devel` before 67.6 / 48.3 / 58.4 on 1 / 4 /
+  16 threads, the first step 62.5 / 30.3 / 34.4, this one 61.2 / 26.3 / 29.3: -9%, -46% and -50%.
+- **Checklist** (`docs/release.md`, section 2) on this code: `make laws` (`ALL PROOFS CHECK` and `--verdict` on the
+  six files, both bad programs rejected), `make check` on the 135M (0 failures), `make bits` identical on 16 threads
+  and on one, `test_gen.py` on the 360M and the 1.7B and `test_chat_gen.py`, `test_chat_turns.py` on the
+  135M-Instruct (0 failures), `par_att`'s two joins in the emitted C. `GPU=off make bench`: transformers' tokens.
+  `forward`, `hello`, `layer_test`, `sample_test` and `gen_gpu` build.
+- **Merged into devel** (the two commits of `l10-arrays`). `block`, which keeps the activations for the tests, and
+  the prompt's pass (`prompt.bend`) still use lists. The package changed, so the next release bumps
+  `bend-ml-llama`; the README and BENCHMARK keep their numbers until the idle round.
