@@ -70,7 +70,7 @@ bits:             ## forward and gen give the same bits as the saved ones ($(DIR
 	bend demo/gen.bend -o .scratch/gen
 	$(PY) reference/bits.py check .scratch/forward .scratch/gen
 
-prep-bend:        ## MODEL's cfg.txt, st.txt, perm.txt and merges_num.txt written by demo/prep.bend, in Bend, into $(DIR)/bend-prep/ (needs a bend2-ml checkout beside this one until bend-ml-json is on BendHub)
+prep-bend:        ## MODEL's cfg.txt, st.txt, perm.txt and merges_num.txt written by demo/prep.bend, in Bend, into $(DIR)/bend-prep/, no Python
 	@mkdir -p .scratch $(DIR)/bend-prep
 	bend demo/prep.bend -o .scratch/prep
 	.scratch/prep +RTS --threads 1 -RTS $(DIR) $(DIR)/bend-prep

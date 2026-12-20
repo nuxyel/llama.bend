@@ -58,7 +58,7 @@ jobs:
           path: check.log
 
   no-python:
-    name: make bench without Python (scripts/fetch.sh, SmolLM2-135M)
+    name: make bench and check-prep without Python (scripts/fetch.sh, SmolLM2-135M)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -92,3 +92,4 @@ jobs:
           make setup-bend fetch
           make bench | tee bench.log
           grep -q " ok$" bench.log
+          make check-prep
