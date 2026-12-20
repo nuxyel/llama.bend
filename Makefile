@@ -9,7 +9,7 @@ PY := reference/.venv/bin/python
 # gpu.bend (an unsafe primitive of Base) stay outside
 PKG := llama/main.bend llama/unicode.bend llama/tok.bend llama/prompt.bend llama/gen.bend llama/package.bend
 
-.PHONY: setup setup-bend fetch prep laws check bits bench bench-gpu media lint
+.PHONY: setup setup-bend fetch prep prep-bend check-prep laws check bits bench bench-gpu media lint
 
 setup:            ## install the pinned Bend and Lean if missing, create the Python venv
 	scripts/setup.sh
@@ -69,6 +69,16 @@ bits:             ## forward and gen give the same bits as the saved ones ($(DIR
 	bend demo/forward.bend -o .scratch/forward
 	bend demo/gen.bend -o .scratch/gen
 	$(PY) reference/bits.py check .scratch/forward .scratch/gen
+
+prep-bend:        ## MODEL's cfg.txt, st.txt, perm.txt and merges_num.txt written by demo/prep.bend, in Bend, into $(DIR)/bend-prep/ (needs a bend2-ml checkout beside this one until bend-ml-json is on BendHub)
+	@mkdir -p .scratch $(DIR)/bend-prep
+	bend demo/prep.bend -o .scratch/prep
+	.scratch/prep +RTS --threads 1 -RTS $(DIR) $(DIR)/bend-prep
+
+check-prep: prep-bend  ## the Bend prep's four files against prep.py's, byte for byte
+	cmp $(DIR)/bend-prep/cfg.txt $(DIR)/cfg.txt && cmp $(DIR)/bend-prep/st.txt $(DIR)/w/st.txt
+	cmp $(DIR)/bend-prep/perm.txt $(DIR)/perm.txt && cmp $(DIR)/bend-prep/merges_num.txt $(DIR)/merges_num.txt
+	@echo "ok: the Bend prep of $(MODEL) is prep.py's"
 
 bench:            ## one line: ms per token by the program's own clock, failing if the tokens differ from transformers'
 	scripts/bench.sh
