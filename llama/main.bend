@@ -947,7 +947,9 @@ def block(+c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -room
                     BR{y, kv2, LW{ln1, wq, wk, wv, wo, ln2, wg, wu, wd}, Act{n1, q, k, v, flat(qs), flat(ks), at, a, n2, m, y}}))))))))
 
 # =====================================================================================================
-# L10 probe: one layer's vectors as arrays (block_gen only). Same operations in the same order as the list path.
+# Generation's layer with its vectors in arrays (block_gen). The same operations in the same order as block's lists,
+# so the same bits (make bits, reference/test_gen.py); a token is 41-50% faster on 16 threads and about 9% on one
+# (llama.bend NOTES, 2026-12-20). Numeric code, tested, not proved: no law reads these values.
 # =====================================================================================================
 
 # the product's output, one array per band, in row order
@@ -1197,6 +1199,78 @@ def AAA.then(-R: Type, t: AAA, k: Array<F32> -> Array<F32> -> Array<F32> -> R) -
     case AAA{a, b, c}:
       k(a, b, c)
 
+
+# ---- RoPE in place on n heads of 2·half numbers: lo*cos + (-hi)*sin and hi*cos + lo*sin (rot_lo, rot_hi) ----
+
+def r4(+b: U32, +h: U32, +j: U32, +lo: F32, +hi: F32, q: Array<F32>, cs: Array<F32>, +c: F32, rs: Array<F32> & F32) -> AAA:
+  match rs:
+    case Tuple{sn, +s}:
+      AAA{Array.set(F32, Array.set(F32, q, (b + j : U32), ((lo * c : F32) + (F32.neg(hi) * s : F32) : F32)), ((b + h : U32) + j : U32), ((hi * c : F32) + (lo * s : F32) : F32)), cs, sn}
+
+def r3(+b: U32, +h: U32, +j: U32, +lo: F32, +hi: F32, q: Array<F32>, rc: Array<F32> & F32, sn: Array<F32>) -> AAA:
+  match rc:
+    case Tuple{cs, +c}:
+      r4(b, h, j, lo, hi, q, cs, c, Array.get(F32, sn, j))
+
+def r2(+b: U32, +h: U32, +j: U32, +lo: F32, rq: Array<F32> & F32, cs: Array<F32>, sn: Array<F32>) -> AAA:
+  match rq:
+    case Tuple{q, +hi}:
+      r3(b, h, j, lo, hi, q, Array.get(F32, cs, j), sn)
+
+def r1(+b: U32, +h: U32, +j: U32, rq: Array<F32> & F32, cs: Array<F32>, sn: Array<F32>) -> AAA:
+  match rq:
+    case Tuple{q, +lo}:
+      r2(b, h, j, lo, Array.get(F32, q, ((b + h : U32) + j : U32)), cs, sn)
+
+def rj(k: Nat, +b: U32, +h: U32, +j: U32, st: AAA) -> AAA:
+  match k st:
+    case 0n _:
+      st
+    case 1n+p AAA{q, cs, sn}:
+      rj(p, b, h, (j + 1 : U32), r1(b, h, j, Array.get(F32, q, (b + j : U32)), cs, sn))
+
+def rh(n: Nat, +b: U32, +h: U32, +hn: Nat, st: AAA) -> AAA:
+  match n:
+    case 0n:
+      st
+    case 1n+p:
+      rh(p, (b + (2 * h : U32) : U32), h, hn, rj(hn, b, h, 0, st))
+
+# the cosines and sines of a position as arrays
+def rot_a(+half: Nat, rt: Rot) -> AA:
+  match rt:
+    case Rot{+cs, +sn}:
+      AA{to_a(half, cs), to_a(half, sn)}
+
+# ---- n chunks of w numbers read from an array, in order (the heads attention reads) ----
+
+def chs(n: Nat, +w: U32, +wm1: Nat, +base: U32, acc: List<&2, List<&2, F32>>, al: TA.AL) -> List<&2, List<&2, F32>>:
+  match n al:
+    case 0n TA.AL{a, l}:
+      l <> acc
+    case 1n+p TA.AL{a, l}:
+      chs(p, w, wm1, (base - w : U32), l <> acc, TA.read_l(wm1, ((base - w : U32) + U32.from_nat(wm1) : U32), Nil{}, Array.get(F32, a, ((base - w : U32) + U32.from_nat(wm1) : U32))))
+
+def chunks_a(+n: Nat, +w: Nat, a: Array<F32>) -> List<&2, List<&2, F32>>:
+  chs(Nat.sub(n, 1n), U32.from_nat(w), Nat.sub(w, 1n), U32.from_nat(Nat.mul(Nat.sub(n, 1n), w)), Nil{}, TA.read_l(Nat.sub(w, 1n), U32.from_nat(Nat.sub(Nat.mul(n, w), 1n)), Nil{}, Array.get(F32, a, U32.from_nat(Nat.sub(Nat.mul(n, w), 1n)))))
+
+# a whole head as a Head: attention only joins lo and hi (group_att), so the head goes in hi with lo empty
+def as_heads(ls: List<&2, List<&2, F32>>) -> List<&2, Head>:
+  match ls:
+    case Nil{}:
+      Nil{}
+    case Con{l, t}:
+      Head{Nil{}, l} <> as_heads(t)
+
+def AA.then(-R: Type, p: AA, k: Array<F32> -> Array<F32> -> R) -> R:
+  match p:
+    case AA{a, b}:
+      k(a, b)
+
+# block for generation: the same computation on arrays, with the activations left empty. Generation never reads them,
+# and building them (the copies of the rotated heads among them) cost about a fifth of each token on 16 threads (found
+# by Mathews Fernando's bend-lint, unused_result). The input and the output stay lists, as the caller and attention's
+# score loop read them; the heads go to attention as lists read once from the rotated arrays.
 def block_gen(+c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -room: {True{} == TA.leb(1n+t, cap) : Bool}, +rt: Rot, +x: List<&2, F32>) -> BR<c, cap, t>:
   match lw:
     case LW{+ln1, wq, wk, wv, wo, +ln2, wg, wu, wd}:
@@ -1204,19 +1278,17 @@ def block_gen(+c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -
       mva(BR<c, cap, t>, Cfg.dim(c), Cfg.dim(c), wq, n1, wq => n1 => qa =>
         mva(BR<c, cap, t>, Cfg.kvw(c), Cfg.dim(c), wk, n1, wk => n1 => ka =>
           mva(BR<c, cap, t>, Cfg.kvw(c), Cfg.dim(c), wv, n1, wv => n1 => va =>
-            +q = to_l(Cfg.dim(c), qa)
-            +k = to_l(Cfg.kvw(c), ka)
-            +v = to_l(Cfg.kvw(c), va)
-            +qs = ropes(rt, heads(Cfg.heads(c), Cfg.half(c), q))
-            +ks = ropes(rt, heads(Cfg.kv(c), Cfg.half(c), k))
-            KA.then(BR<c, cap, t>, cap, 1n+t, attention(c, d, cap, t, qs, KV.push(c, cap, t, kv, room, joins(ks), chunks(Cfg.kv(c), Cfg.head(c), v))), kv2 => +at =>
+            AA.then(BR<c, cap, t>, rot_a(Cfg.half(c), rt), cs => sn =>
+            AAA.then(BR<c, cap, t>, rh(Cfg.heads(c), 0, U32.from_nat(Cfg.half(c)), Cfg.half(c), AAA{qa, cs, sn}), qr => cs => sn =>
+            AAA.then(BR<c, cap, t>, rh(Cfg.kv(c), 0, U32.from_nat(Cfg.half(c)), Cfg.half(c), AAA{ka, cs, sn}), kr => cs => sn =>
+            KA.then(BR<c, cap, t>, cap, 1n+t, attention(c, d, cap, t, as_heads(chunks_a(Cfg.heads(c), Cfg.head(c), qr)), KV.push(c, cap, t, kv, room, chunks_a(Cfg.kv(c), Cfg.head(c), kr), chunks_a(Cfg.kv(c), Cfg.head(c), va))), kv2 => +at =>
             mva(BR<c, cap, t>, Cfg.dim(c), Cfg.dim(c), wo, to_a(Cfg.dim(c), at), wo => ata => a =>
               AAA.then(BR<c, cap, t>, rms_a(c, add_a(Cfg.dim(c), xa, a), to_a(Cfg.dim(c), ln2)), x1 => g2 => n2 =>
               mva(BR<c, cap, t>, Cfg.ffn(c), Cfg.dim(c), wg, n2, wg => n2 => ga =>
                 mva(BR<c, cap, t>, Cfg.ffn(c), Cfg.dim(c), wu, n2, wu => n2 => ua =>
                   mva(BR<c, cap, t>, Cfg.dim(c), Cfg.ffn(c), wd, swiglu_a(Cfg.ffn(c), ga, ua), wd => hh => m =>
                     +y = to_l(Cfg.dim(c), add_a(Cfg.dim(c), x1, m))
-                    BR{y, kv2, LW{ln1, wq, wk, wv, wo, ln2, wg, wu, wd}, Act{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}}))))))))))
+                    BR{y, kv2, LW{ln1, wq, wk, wv, wo, ln2, wg, wu, wd}, Act{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}})))))))))))))
 
 # keep: block with the activations (the tests read them), or block_gen without them; chosen before anything is computed
 def block_k(keep: Bool, +c: Cfg, +d: Nat, lw: LW<c>, -cap: Nat, +t: Nat, kv: KV<cap, t>, -room: {True{} == TA.leb(1n+t, cap) : Bool}, +rt: Rot, +x: List<&2, F32>) -> BR<c, cap, t>:
@@ -1269,7 +1341,7 @@ def head_of(+c: Cfg, -cap: Nat, -t: Nat, +d: Nat, emb: TA.Bands<Cfg.vocab(c), Cf
   match r:
     case Run{+x, ls, cs, acts}:
       +nf = rmsnorm(c, x, lnf)
-      mv(Out<c, cap, t>, Cfg.vocab(c), Cfg.dim(c), emb, nf, emb => +lg => Out{lg, nf, acts, cs, Model{d, emb, ls, lnf}})
+      mva(Out<c, cap, t>, Cfg.vocab(c), Cfg.dim(c), emb, to_a(Cfg.dim(c), nf), emb => xa => la => Out{to_l(Cfg.vocab(c), la), nf, acts, cs, Model{d, emb, ls, lnf}})
 
 def forward.go(+keep: Bool, +c: Cfg, -cap: Nat, +t: Nat, -room: {True{} == TA.leb(1n+t, cap) : Bool}, +d: Nat, ls: List<&1, LW<c>>, +lnf: List<&2, F32>, cs: List<&1, KV<cap, t>>, r: TA.BRow<Cfg.vocab(c), Cfg.dim(c)>) -> Out<c, cap, t>:
   match r:
