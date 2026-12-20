@@ -2059,3 +2059,30 @@ so I measured it.
 - **Next.** The array path of one layer (RMSNorm, RoPE, SwiGLU, the residual and the products' output as arrays,
   attention's input and output converted at its edge first), timed inside `demo/gen` against this baseline, then on an
   idle machine.
+
+## 2026-12-20: L10's probe, second step: the layer's vectors in arrays
+
+- **What.** `block_gen` (generation's layer; `block`, which keeps the activations for the tests, is unchanged) with
+  its vectors in arrays: the input converted once, RMSNorm (squares, then `pair_sums` repeated in place, the same
+  order as `tree_sum`), the products with x as an array and each band's output kept in its own array, copied once into
+  the result instead of read back to a list and joined by `List.append` at every level, SwiGLU and both residuals as
+  tail loops, and the output converted back at the end. Attention keeps its lists for now: q, k and v go to lists
+  before RoPE, and attention's output comes back to an array. Plain Bend, no `@unsafe`: `bend` and `--verdict` pass on
+  the package with it. Local branch `l10-arrays` (one commit).
+- **Bits.** The same ids and logit bits as `devel` over 64 tokens on the 135M (4 threads) and over 32 on the 360M and
+  the 1.7B (16 threads); the 135M's 128 tokens are transformers'.
+- **Time.** Busy machine (load 1.6-2.1), 64 tokens on the 135M, three alternated runs each, ms a token:
+
+  | 135M | 1 thread | 4 threads | 16 threads |
+  |---|---|---|---|
+  | `devel` | 67.7 | 49.6 | 58.9 |
+  | arrays | 62.7 | 30.9 | 35.0 |
+
+  -7% on one thread, -38% on 4 and -41% on 16. One run each at 16 threads, 32 tokens: the 360M 100.2 → 58.8 ms, the
+  1.7B 278.4 → 189.0 ms.
+- **Reading.** More than the first step's ceiling (19 ms outside the products on 16 threads, 24 ms saved), because
+  the joins of the products' lists were counted in the products there: on 16 bands each output was appended four times
+  over. The stop rule (under 10% on 16 threads) is far behind. 16 threads are still slower than 4 on the 135M.
+- **Left.** The idle-machine numbers before any of this goes into the README; RoPE and attention's input in arrays;
+  the head's product and the argmax on an array; then whether it goes into the package as `block_gen` (it needs no
+  exception to the proof rules) or stays a lane beside it.
