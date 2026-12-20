@@ -11,10 +11,10 @@
 #   bend demo/prep.bend -o .scratch/prep
 #   .scratch/prep data/smollm2-135m <out dir>     # the out dir must exist; make check-prep compares it with prep.py's
 #
-# The JSON reader is bend-ml-json, imported from a sibling bend2-ml checkout until it is on BendHub.
+# The JSON reader is bend-ml-json, from BendHub.
 
 import Base
-import ../../bend2-ml/json/main.bend as J
+import bend-ml-json@0.1.0.0/main.bend as J
 
 # ---- small things ----
 
