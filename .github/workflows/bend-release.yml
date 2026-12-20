@@ -69,12 +69,17 @@ jobs:
         run: |
           B=$RUNNER_TEMP/bend-new
           export BEND_NO_TELEMETRY=1
-          laws=$("$B" llama/main.bend 2>&1 | tail -1)
+          # Each command's failure is the finding, so it goes into the issue instead of ending the step: under `-e` and
+          # pipefail a checker that rejects llama/main.bend (2.0.41, bendlang/bend#2420) stopped the job every day
+          # before the issue was opened.
+          out=$("$B" llama/main.bend 2>&1) && laws=$(echo "$out" | tail -1) \
+            || laws="fails (exit $?): $(echo "$out" | grep -v '^\s*$' | head -3 | paste -sd ' ' -)"
           # Not `bend f | grep -q`: this shell has pipefail, so the pipe would take bend's exit status, 1 for every
           # rejected program, and report it as compiled (issues #9 and #13).
           r=$(scripts/check_rejected.sh "$B" 2>&1) && rejected="ok, $(echo "$r" | wc -l) rejected, each with its own error" \
             || rejected=$(echo "$r" | grep -v "^rejected as it must be" | paste -sd ';' -)
-          bench=$(BEND="$B" scripts/bench.sh 2>&1 | tail -3)
+          out=$(BEND="$B" scripts/bench.sh 2>&1) && bench=$(echo "$out" | tail -3) \
+            || bench="fails (exit $?):"$'\n'"$(echo "$out" | tail -8)"
           {
             echo "laws=$laws"
             echo "rejected=$rejected"
