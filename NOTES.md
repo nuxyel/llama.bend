@@ -2004,3 +2004,18 @@ so I measured it.
   transformers (`ok`), and `--chat` on the 135M-Instruct answers "The capital of France is Paris."
 - **Left (second step).** The preparation itself in Bend: `config.json`, `tokenizer.json` and the safetensors header
   are JSON, so a JSON reader first (one on BendHub if there is one, else a package of ours), then the question upstream.
+
+## 2026-12-19: the preparation in Bend (L7, second step, on a local branch)
+
+- **What.** `demo/prep.bend` writes `reference/prep.py`'s four files from a model's `hf/` folder with no Python:
+  `cfg.txt` (with `cfg_line`'s checks, which it prints and then leaves `cfg.txt` out), `st.txt` (each tensor's dtype,
+  shape and length checked against the config, then its offset), `perm.txt` and `merges_num.txt` (GPT-2's
+  bytes_to_unicode, the vocabulary into a Base `Map` in one walk, the merges' symbol table). The JSON is read by
+  bend-ml-json, a reader I wrote for this in bend-ml (local there too), imported from a sibling bend2-ml checkout until
+  it is on BendHub. Its F32 reader rounds `rms_norm_eps` and `rope_theta` exactly (one IEEE operation; off that path
+  it refuses instead of guessing).
+- **Gates.** `make check-prep` (`prep-bend`, then `cmp` against `prep.py`'s files): the four files are the same on all
+  six models. A config with a bias, `gelu`, an untied head and a 17-digit epsilon gets those four errors and no
+  `cfg.txt`. One thread, busy machine: 0.36 s and 79 MB for the 135M.
+- **Left.** Publish bend-ml-json and import it from BendHub; then `make fetch` can run `prep-bend` in place of
+  `prepared/`'s copies, and the `no-python` CI job can check it.
