@@ -116,8 +116,9 @@ and candle take, with the lowest peak memory of the four. The machine, the versi
 
 Since v1.7.0 each layer works on arrays instead of lists. Against v1.6.0 in the same night's rounds, a token on 16
 threads takes 51%, 53% and 42% less (135M, 360M, 1.7B: 54.6 → 27.0, 102 → 48.2 and 299 → 174 ms), and on one thread
-12% and 7% less on the two small models. On one thread the 1.7B got 8% slower (812 → 876 ms), and I have not found
-why yet.
+12% and 7% less on the two small models. On one thread the 1.7B came out 8% slower that night (812 → 876 ms), but a
+second idle round right after put the two 1.1% apart with the same cycles: on one thread the 1.7B is almost all
+weight products, which the arrays do not touch.
 
 A prompt runs through each layer in one pass (`llama/prompt.bend`), with the bits of the position-by-position path
 it replaced, and since v1.7.1 the pass works on arrays too: the first token of a 77-token prompt comes after 1.1 s on
@@ -128,10 +129,9 @@ conversation run again: a second turn answers after 0.32 s on the 135M-Instruct 
 and after 1.9 s on the 1.7B-Instruct instead of 4.8 s. I did not measure the other systems' time to the first
 token.
 
-With v1.6.0, 16 threads was not the fastest count for the two small models: on 8 threads the 135M took 45.7 ms per
-token and on 4 the 360M 89.5, against 54.6 and 99.6 on 16 (2026-11-12). I have not measured the thread counts again
-since the layer moved to arrays. The table from 1 to 22 threads is in [`BENCHMARK.md`](BENCHMARK.md), and section 05
-says how to ask for a count.
+16 threads is not the fastest count for the two small models: on 12 threads the 135M takes 23.6 ms per token and the
+360M 45.3, against 26.1 and 47.3 on 16, and two threads now halve the one-thread token on every model. The table from
+1 to 22 threads is in [`BENCHMARK.md`](BENCHMARK.md), and section 05 says how to ask for a count.
 
 Bend 2.0.40 against 2.0.39 on the same commit, by `scripts/bench_compare.sh` on 2026-11-12 (the 135M, 128 tokens, 5
 alternated rounds): 79.1 against 82.5 ms on one thread and 60.1 against 58.9 on 16, 4.1% faster and 2.0% slower, both
@@ -175,14 +175,14 @@ through the layers in one pass on top of them and the answer follows, so the con
 again. It ends with the input, or when the caches are full (2048 positions, or `GEN_CTX`).
 
 The runtime uses every hardware thread unless told otherwise, and that is not always the fastest count. On my
-machine (6 performance cores, 22 threads) the 135M is fastest on 8 threads, 16% faster than on 16 and 20% faster than
-on all 22; the 360M on 4, 10% and 15% faster; the 1.7B wants 12 or more ([`NOTES.md`](NOTES.md), 2026-11-12, v1.6.0's code,
-before the layer on arrays). Runtime
+machine (6 performance cores, 22 threads) the 135M is about as fast on 4 to 12 threads, and 10% faster on 12 than on
+16 and 18% faster than on all 22; the 360M is fastest on 12, 4% and 14% faster; the 1.7B wants 12 or more
+([`BENCHMARK.md`](BENCHMARK.md), 2026-12-21, v1.8.0). Runtime
 options go between `+RTS` and `-RTS`, before the program's arguments:
 `./gen +RTS --threads 8 -RTS data/smollm2-135m "Once upon a time" 32`. On a processor with two kinds of cores it
 also pays to keep the process on the fast ones: on mine, `taskset -c 0-11 ./gen +RTS --threads 8 -RTS ...` (the
-performance cores' twelve threads) takes 7% less per token on the 135M and 9% less on the 360M than 8 threads left
-to the system.
+performance cores' twelve threads) took 7% less per token on the 135M and 9% less on the 360M than 8 threads left
+to the system (2026-11-12, with each layer on lists; not measured again).
 
 The other models are one variable away: `make prep check MODEL=smollm2-360m`, or `MODEL=smollm2-1.7b`, and each
 one's instruct checkpoint (`MODEL=smollm2-360m-instruct`).
@@ -223,8 +223,8 @@ Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) (pull reques
   Loading the 1.7B and generating one token takes 3.2 s, against 3.4 s for `transformers` and 0.7 s for llama.cpp.
   Peak memory 6.9 GB at 16 threads, the lowest of the four.
 - **More threads are not always faster.** The runtime takes every hardware thread unless told otherwise, and on my
-  22-thread machine a token of the 135M and of the 360M takes 26% and 17% longer that way than on their fastest
-  counts, 8 and 4 (section 05; 2026-11-12, before the layer on arrays, not measured again since). I measured this on one processor, with performance and efficiency cores; the rule that cuts the
+  22-thread machine a token of the 135M and of the 360M takes 22% and 16% longer that way than on their fastest
+  count, 12 (section 05; 2026-12-21, v1.8.0). I measured this on one processor, with performance and efficiency cores; the rule that cuts the
   model into bands by thread count was chosen there.
 - **The GPU path is slower than the CPU** (idle machine, 2026-11-07, Bend 2.0.40, [`NOTES.md`](NOTES.md)). With the products on an RTX
   4050 Laptop, over 128 tokens by the program's own clock, the 135M takes 182 ms per token and the 360M 228, against 60.1
