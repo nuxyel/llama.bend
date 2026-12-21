@@ -2254,3 +2254,21 @@ so I measured it.
   threads 22% and 16%. The band rule of `336819b` was chosen on lists; with arrays its counts are no longer the
   turning points (the 135M was best on 8, now anywhere from 4 to 12).
 - Raw rows: [`bench/2026-12-21-threads/`](bench/2026-12-21-threads/).
+
+## 2026-12-21: L10's probe again, on v1.8.0 and an idle machine
+
+- The probe of 2026-12-20 (throwaway builds where the products return constants, the end-of-text stop off) on
+  v1.8.0, in a third idle round that night (03:43 to 03:51). ms a token, own clock, medians:
+
+  | model, threads | v1.8.0 | layers' products out | every product out |
+  |---|---:|---:|---:|
+  | 135M, 1 / 4 / 16 | 62.3 / 24.4 / 27.6 | 15.7 / 8.9 / 10.3 | 4.0 / 5.2 / 7.5 |
+  | 360M, 1 / 4 / 16 | 169 / 55.9 / 50.0 | 28.9 / 13.2 / 15.1 | 7.4 / 7.2 / 10.6 |
+  | 1.7B, 1 / 4 / 16 | 856 / 239 / 155 | 70.5 / 27.9 / 27.1 | 19.8 / 14.8 / 19.4 |
+
+- **Reading.** Outside the products the 135M now spends 4.0, 5.2 and 7.5 ms (10.3, 14.1 and 18.6 on v1.6.0, busy):
+  L10 took most of what it aimed at, and that part is 2% to 27% of a token now. What is left is the products, and on
+  the small models they stop scaling: the 135M's layers' products take 46.6 ms on one thread, 15.5 on 4 and 17.3 on
+  16; the 360M's 140, 42.7 and 35.0; the 1.7B's 785, 211 and 128. The head is 19% of the 135M's one-thread token.
+- **Next.** The products' parallel split on the small models (seven products a layer, each its own fork tree over
+  bands), not the code around them. Raw rows: [`bench/2026-12-21-probe/`](bench/2026-12-21-probe/).
