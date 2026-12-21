@@ -167,8 +167,9 @@ make check   # the laws (--verdict), the rejected programs, then every test abov
 ```
 
 Greedy is the default and `temperature 0` is greedy too. A seed gives the same tokens on every run, on one thread as
-on all of them (nothing is kept between draws). `--chat` wraps the prompt in SmolLM2-Instruct's template (default system message, then the user turn, then the
-assistant's) and stops at `<|im_end|>`; it takes the sampling settings after the token count as well. It is for the
+on all of them (nothing is kept between draws). `--chat` wraps the prompt in the model's chat template (SmolLM2-Instruct's:
+default system message, then the user turn, then the assistant's; Llama 3.2-Instruct's: a system turn with the date)
+and stops at the end of the turn (`<|im_end|>`, or `<|eot_id|>` and `<|eom_id|>`); it takes the sampling settings after the token count as well. It is for the
 instruct checkpoints: a base model only continues the template's text. With `-` in place of the message, every line
 of the standard input is a user turn of one conversation. The caches stay between the turns: a turn's ids go
 through the layers in one pass on top of them and the answer follows, so the conversation before it is never run
@@ -188,8 +189,11 @@ The other models are one variable away: `make prep check MODEL=smollm2-360m`, or
 one's instruct checkpoint (`MODEL=smollm2-360m-instruct`).
 Llama 3.2 1B, read from the open mirror `unsloth/Llama-3.2-1B` (2.5 GB): `make prep check-llama3 MODEL=llama3.2-1b`
 runs its tokenizer (in Bend, against `tokenizers`), one layer, the forward pass and twelve generations against
-`transformers`; its config adds Llama 3's RoPE scaling and its own end-of-text id, the layers are the same code. No
-chat template and no benchmark for it yet.
+`transformers`; its config adds Llama 3's RoPE scaling and its own end-of-text id, the layers are the same code. Its
+instruct checkpoint (`unsloth/Llama-3.2-1B-Instruct`): `make prep check-llama3-chat MODEL=llama3.2-1b-instruct` runs
+Llama 3.2's chat template, written in Bend, through twelve chat prompts and three conversations of three turns
+against `transformers`. The template writes the day into its system message; `GEN_DATE` sets it (26 Jul 2024 by
+default, the template's own when it has no clock), so a run is the same on any day.
 Every loader reads the downloaded `model.safetensors` itself, so `make prep` writes no copy of the weights;
 `make prep F32=1` also writes the F32 copies (`w/<name>.bin`, 6.4 GB for the 1.7B) that `bend-ml-llama@0.2.0.0`'s
 loader reads.
