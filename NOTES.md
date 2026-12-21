@@ -2173,3 +2173,34 @@ so I measured it.
 - **Left.** The tokenizer (the plan's step 4: the cl100k-style splitter, `ignore_merges`, 280,147 merges of which
   152,403 rebuild a token an earlier rule made, ids not in rule order), `<|begin_of_text|>` first, then the
   BENCHMARK table on an idle machine.
+
+## 2026-12-20: L8, second step: Llama 3's tokenizer in Bend, and the 1B from text
+
+- **The finding that made it small.** Llama 3's 280,147 merges come in the order of the ids of the tokens they make
+  (0 of 280,146 steps go down; tiktoken's ranks), so the merge with the lowest rank among a word's adjacent pairs is
+  the pair whose bytes make the smallest id. Checked in Python first: the cl100k regex, a whole piece that is a token
+  taken as it is (`ignore_merges`), then "merge the adjacent pair with the smallest id", gave `tokenizers`' ids on
+  3,010 texts. So the Bend tokenizer needs the vocabulary alone, no merges table: `prep.py` writes `vocab3.txt` (each
+  id's bytes, 3.3 MB; it checks the order of the merges first).
+- **`llama/tok3.bend`.** The pre-tokenizer over `tok.bend`'s class tags, alternative by alternative in the regex's
+  order (contractions in either case, one non-letter then letters, numbers in threes, a space then others then
+  newlines, a whitespace run up to its last newline or but its last character); BPE over a Base `Map` from byte strings
+  to ids; decoding through a second `Map`. Plain Bend; `make laws` checks it with `--verdict`. Loading the vocabulary
+  and encoding three texts: 0.7 s.
+- **Gates** (`reference/test_tok3.py`): encoding equal to `tokenizers` on 834 texts (test_tok.py's 68, the README's
+  212 lines, 600 random ones over every class the regex tells apart: other scripts' letters and numbers, `ſ`, the
+  contractions in both cases, 0x1C-0x1F, `\r`, Unicode spaces, combining marks, emoji); decoding equal on 1,500 random
+  id sequences (special ids left out, broken UTF-8 as U+FFFD). All the same on the first run.
+- **The 1B from text.** `demo/gen` picks Llama 3's tokenizer when the model has `vocab3.txt` and puts
+  `<|begin_of_text|>` first, as `tokenizers` does by default. `gen_ref.py` now asks for the tokenizer's default
+  special tokens (nothing for SmolLM2, so its references are the same) and stops at the tokenizer's end-of-text token
+  (`models.end_of_text()`: 0 for SmolLM2 base and instruct, 128001 for Llama 3). It had stopped at id 0 for every
+  model, and an instruct config's `eos_token_id` names `<|im_end|>` instead, which a plain prompt does not stop at;
+  `prep.py` writes the same id into `cfg.txt`, so SmolLM2's files are unchanged. `test_gen.py` on the 1B: the twelve
+  prompts' ids, generated ids and text the same as `transformers`, chosen logits within 8.6e-7, the end-of-text stop
+  after "Copyright 2024. All rights reserved." included. `test_prompt.py` counts each model's ids with its own
+  tokenizer (the 1B has one more, `<|begin_of_text|>`) and skips the chat turn for a model without a template: the
+  1B's prompt in one pass has the bits of position by position on 1 and 16 threads.
+- **`make check-llama3`** runs the 1B's suite (tokenizer, layer, forward, generation, prompt). CI does not: 2.5 GB.
+- **Left of L8.** The chat template of the Instruct checkpoint (it writes the date into the system message), and the
+  BENCHMARK table on an idle machine.
