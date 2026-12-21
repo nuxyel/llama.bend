@@ -2120,3 +2120,17 @@ so I measured it.
   rule's own choice is within noise of the best at 8 and 16 (16 threads with 16 bands: 28.6 ms, 4 threads with 4:
   27.7); on the 360M the rule's choice is the best at 16 threads (55-61 ms against 77-108 with fewer bands). The rule
   stays; the gap between 4 and 16 threads is mostly gone with the lists.
+
+## 2026-12-20: the prompt's pass on arrays
+
+- **What.** `prompt.bend` read each product's band results back as one list per position (`vec`), and ran RMSNorm,
+  the residual sums, SwiGLU and RoPE on lists, writing each row back. Now each product's results are turned into a
+  row-major array once (`rows`), the residual sums and SwiGLU run over the whole array, RMSNorm and RoPE row by row by
+  offset with `block_gen`'s array loops, and attention reads each position's heads from the rows. Profile before
+  (one thread, 64-token prompt): `gemm_t8` 39%, `term_drop` (lists freed) 20%.
+- **Bits.** The same ids and logit bits over 16 tokens after a 64-token prompt.
+- **Time to the first token**, busy machine, the 135M, that prompt, three alternated runs (the program's own clock):
+  1.82 → 1.19 s on one thread, 1.24 → 0.61 s on 4, 1.30 → 0.58 s on 16.
+- **Checklist** (`docs/release.md` section 2) on this code: `make laws`, `make check` on the 135M, `make bits` on 16
+  threads and on one, `test_prompt.py`, `test_gen.py` on the 360M and the 1.7B, `test_chat_gen.py` and
+  `test_chat_turns.py` on the 135M-Instruct: 0 failures; `par_att`'s two joins in the emitted C.
