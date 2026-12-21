@@ -12,6 +12,7 @@ const out = (f) => fs.readFileSync(path.join(here, "..", "outputs", f), "utf8").
 const LAWS = out("law_count.txt");
 const FOOT = `${N.machine} · measured on ${N.date}, commit ${N.commit}`;
 const MODELS = [["smollm2-135m", "SmolLM2-135M"], ["smollm2-360m", "SmolLM2-360M"], ["smollm2-1.7b", "SmolLM2-1.7B"]];
+const ALL = [...MODELS, ["llama3.2-1b", "Llama 3.2 1B"]].filter(([m]) => N.per_token[m]);
 const BEND = N.bend, LB = `llama.bend (Bend ${BEND})`;
 
 export default ({ frame, hbars, stats, table, C }) => {
@@ -22,11 +23,11 @@ export default ({ frame, hbars, stats, table, C }) => {
   const slides = [];
 
   slides.push({ name: "title", html: frame({
-    kicker: "llama.bend v1.5",
+    kicker: "llama.bend v1.8",
     title: `Llama models in Bend 2, <span class="v">measured</span>`,
     body: `<div style="height:40px"></div>` + stats([
       { big: LAWS, label: "laws proved", sub: "checked again by the Lean kernel" },
-      { big: "3", label: "models, one package", sub: "SmolLM2 135M · 360M · 1.7B" },
+      { big: "4", label: "models, one package", sub: "SmolLM2 135M · 360M · 1.7B · Llama 3.2 1B" },
       { big: "0", label: "different tokens", sub: "against transformers, 12 prompts per model" },
     ], 110) + `<div class="p" style="text-align:center;margin-top:60px">The same greedy tokens as PyTorch, next to the systems people use for these models.</div>`,
     foot: FOOT,
@@ -49,25 +50,26 @@ export default ({ frame, hbars, stats, table, C }) => {
   }) });
 
   const cell = (v, bend) => ({ t: ms(v), color: bend ? C.vio : C.b01, bold: bend });
+  const pair = (m, s) => (P[m]["1"][s] === undefined ? "—" : `${ms(P[m]["1"][s])} / ${ms(P[m]["16"][s])}`);
   slides.push({ name: "three-models", html: frame({
     kicker: "ms per generated token · 1 thread / 16 threads",
-    title: `one package, <span class="v">three sizes</span>`,
-    body: table(["model", "llama.bend", "transformers", "llama.cpp", "candle"], MODELS.map(([m, label]) => [
-      label, ...[LB, "transformers", "llama.cpp", "candle"].map((s) => ({ ...cell(P[m]["1"][s], s === LB), t: `${ms(P[m]["1"][s])} / ${ms(P[m]["16"][s])}` }))]),
+    title: `one package, <span class="v">${ALL.length === 4 ? "four" : "three"} models</span>`,
+    body: table(["model", "llama.bend", "transformers", "llama.cpp", "candle"], ALL.map(([m, label]) => [
+      label, ...[LB, "transformers", "llama.cpp", "candle"].map((s) => ({ ...cell(P[m]["1"][s] ?? 0, s === LB), t: pair(m, s) }))]),
       { size: 26, widths: [300, 330, 330, 330, 330] }),
-    takeaway: `only the config changes between the three`,
-    foot: `${N.tokens["smollm2-135m"]} tokens for the 135M and 360M, ${N.tokens["smollm2-1.7b"]} for the 1.7B · ` + FOOT,
+    takeaway: `the same layers for every model`,
+    foot: `${N.tokens["smollm2-135m"]} tokens for the 135M and 360M, ${N.tokens["smollm2-1.7b"]} for the 1.7B and the 1B · ` + FOOT,
   }) });
 
 
   const G = N.growth;
   slides.push({ name: "flat-cost", html: frame({
     kicker: "512 generated tokens · llama.bend's own per-token timestamps",
-    title: `a token costs <span class="g">the same</span> at position 500`,
+    title: `a token costs <span class="g">a little more</span> at position 500`,
     body: table(["model", "threads", "first tokens", "last tokens", "growth per position"], MODELS.flatMap(([m, label]) => ["1", "16"].map((t) => [
       t === "1" ? label : "", t, ms(G[m][t].first), ms(G[m][t].last), { t: `${G[m][t].ms_per_position.toFixed(2)} ms`, color: C.grn, bold: true }])),
       { size: 25, widths: [300, 160, 260, 260, 300] }),
-    takeaway: `the key/value cache lives in flat arrays`,
+    takeaway: `at most ${Math.max(...MODELS.flatMap(([m]) => ["1", "16"].map((t) => G[m][t].ms_per_position))).toFixed(2)} ms more per cached position`,
     foot: FOOT,
   }) });
 
