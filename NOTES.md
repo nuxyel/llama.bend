@@ -2211,3 +2211,8 @@ so I measured it.
   fields (`rs`, `eos`), and `tok3.bend`. A minor version: a program that builds a `Cfg` by hand changes. Checked from a
   folder outside the repository: `demo/hello.bend` on the published package prints transformers' 128 tokens on the
   135M, and `demo/tok3.bend` on it passes `test_tok3.py` (838 texts, 1,500 decodes).
+
+## 2026-12-21: v1.8.0
+
+- PR #24, CI green, merged as d94ad05, tag `v1.8.0`, GitHub release: Llama 3.2 1B with its tokenizer in Bend,
+  `bend-ml-llama@0.4.0.0`.
