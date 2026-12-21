@@ -2140,3 +2140,8 @@ so I measured it.
 - Published from `llama/` (`0xb92d36166eaa002a503e7dd4100c6188`): the prompt's pass on arrays, the same API and bits
   as 0.3.1.0. `demo/hello.bend` on the published package, from a folder outside the repository: transformers' 128
   tokens. `GPU=off make bench`: transformers' tokens.
+
+## 2026-12-20: v1.7.1
+
+- PR #23, CI green, merged as 69ce078, tag `v1.7.1`, GitHub release: the prompt's pass on arrays with
+  `bend-ml-llama@0.3.2.0`.
