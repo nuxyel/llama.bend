@@ -19,6 +19,9 @@ MODELS = {
     # choice, 2026-12-20). The weights are Meta's; the mirror's config.json differs from Meta's (`unsloth_fixed`,
     # NOTES 2026-12-20). Checked 2026-11-11 and 2026-12-20
     "llama3.2-1b": ("unsloth/Llama-3.2-1B", "9535bd9b1d1dea6acafbdc4813b728796aeb28da"),
+    # its instruct checkpoint, from the same mirror (checked 2026-12-21): the same tokenizer.json (sha256 6b9e4e7f...),
+    # and the chat template of its tokenizer_config.json
+    "llama3.2-1b-instruct": ("unsloth/Llama-3.2-1B-Instruct", "5a8abab4a5d6f164389b1079fb721cfab8d7126c"),
 }
 
 # each base model's instruct checkpoint. SmolLM2-Instruct's chat template is in tokenizer_config.json at these
@@ -65,3 +68,30 @@ def end_of_text():
         if name in named:
             return named[name]
     raise SystemExit("no end-of-text token in tokenizer.json")
+
+
+# Llama 3.2-Instruct's template writes "Today Date: <date>" into its system message, the day transformers runs it
+# (strftime_now). The tests fix it: this date is the template's own when it has no clock, and demo/gen.bend's default
+# (GEN_DATE sets another)
+CHAT_DATE = "26 Jul 2024"
+
+
+def llama3():
+    """Whether MODEL has Llama 3's tokenizer (its BPE ignores merges), not SmolLM2's"""
+    return bool(json.load(open(os.path.join(HF, "tokenizer.json")))["model"].get("ignore_merges"))
+
+
+def chat_kwargs():
+    """apply_chat_template's arguments: SmolLM2's template above, or the model's own (Llama 3.2) on CHAT_DATE"""
+    return {"date_string": CHAT_DATE} if llama3() else {"chat_template": CHAT_TEMPLATE}
+
+
+def turn_end():
+    """The id that ends a turn in the template: <|im_end|> (2) for SmolLM2, <|eot_id|> (128009) for Llama 3"""
+    return 128009 if llama3() else 2
+
+
+def chat_stops():
+    """The ids a chat answer stops after: the end of text and the end of a turn (and Llama 3's <|eom_id|>, 128008,
+    as its generation_config.json)"""
+    return [end_of_text(), turn_end()] + ([128008] if llama3() else [])
