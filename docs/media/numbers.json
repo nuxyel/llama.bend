@@ -1,87 +1,100 @@
 {
  "_note": "Every number shown in the README deck and the launch video, exported from the benchmark run's summary (BENCHMARK.md has the same numbers). ms per generated token are medians of the marginal cost; start-up is the wall time of a run that loads the model and generates one token, at 16 threads; own_clock is the program's own per-token timestamps, iqr the interquartile range of the samples.",
- "date": "2026-11-12",
- "commit": "a76390e",
+ "date": "2026-12-21",
+ "commit": "d94ad05",
  "bend": "2.0.40",
  "machine": "Intel Core Ultra 7 155H, 32 GB",
  "per_token": {
   "smollm2-135m": {
    "1": {
-    "llama.cpp": 23.74,
-    "transformers": 27.08,
-    "candle": 27.474,
-    "llama.bend (Bend 2.0.40)": 76.003
+    "llama.cpp": 23.872,
+    "transformers": 27.259,
+    "candle": 26.813,
+    "llama.bend (Bend 2.0.40)": 61.035
    },
    "16": {
-    "transformers": 21.097,
-    "candle": 28.903,
-    "llama.bend (Bend 2.0.40)": 53.774,
-    "llama.cpp": 13.847
+    "transformers": 34.485,
+    "candle": 27.889,
+    "llama.bend (Bend 2.0.40)": 26.979,
+    "llama.cpp": 13.758
    }
   },
   "smollm2-360m": {
    "1": {
-    "llama.cpp": 63.119,
-    "transformers": 60.113,
-    "candle": 72.177,
-    "llama.bend (Bend 2.0.40)": 192.267
+    "llama.cpp": 63.836,
+    "transformers": 58.197,
+    "candle": 72.03,
+    "llama.bend (Bend 2.0.40)": 165.954
    },
    "16": {
-    "candle": 76.318,
-    "llama.bend (Bend 2.0.40)": 100.243,
-    "llama.cpp": 27.972,
-    "transformers": 39.136
+    "candle": 76.499,
+    "llama.bend (Bend 2.0.40)": 48.235,
+    "llama.cpp": 28.3,
+    "transformers": 40.417
    }
   },
   "smollm2-1.7b": {
    "1": {
-    "candle": 298.497,
-    "transformers": 241.026,
-    "llama.cpp": 328.946,
-    "llama.bend (Bend 2.0.40)": 868.548
+    "candle": 296.951,
+    "transformers": 235.083,
+    "llama.cpp": 325.498,
+    "llama.bend (Bend 2.0.40)": 875.712
    },
    "16": {
-    "candle": 300.065,
-    "llama.bend (Bend 2.0.40)": 293.51,
-    "transformers": 129.777,
-    "llama.cpp": 101.402
+    "candle": 302.185,
+    "llama.bend (Bend 2.0.40)": 174.069,
+    "transformers": 142.064,
+    "llama.cpp": 101.349
+   }
+  },
+  "llama3.2-1b": {
+   "1": {
+    "llama.bend (Bend 2.0.40)": 626.081,
+    "transformers": 168.006,
+    "llama.cpp": 228.073
+   },
+   "16": {
+    "transformers": 89.071,
+    "llama.cpp": 71.272,
+    "llama.bend (Bend 2.0.40)": 117.376
    }
   }
  },
  "tokens": {
   "smollm2-135m": 32,
   "smollm2-360m": 32,
-  "smollm2-1.7b": 128
+  "smollm2-1.7b": 128,
+  "llama3.2-1b": 128
  },
  "curve512": {
   "smollm2-135m": {
    "1": {
-    "llama.cpp": 25.239,
-    "llama.bend (Bend 2.0.40)": 83.232
+    "llama.cpp": 25.258,
+    "llama.bend (Bend 2.0.40)": 71.516
    },
    "16": {
-    "llama.cpp": 14.224,
-    "llama.bend (Bend 2.0.40)": 70.509
+    "llama.cpp": 14.233,
+    "llama.bend (Bend 2.0.40)": 44.8
    }
   },
   "smollm2-360m": {
    "1": {
-    "llama.cpp": 65.521,
-    "llama.bend (Bend 2.0.40)": 202.827
+    "llama.cpp": 65.477,
+    "llama.bend (Bend 2.0.40)": 185.358
    },
    "16": {
-    "llama.bend (Bend 2.0.40)": 118.237,
-    "llama.cpp": 28.812
+    "llama.bend (Bend 2.0.40)": 68.223,
+    "llama.cpp": 28.993
    }
   },
   "smollm2-1.7b": {
    "1": {
-    "llama.bend (Bend 2.0.40)": 879.976,
-    "llama.cpp": 334.683
+    "llama.bend (Bend 2.0.40)": 858.692,
+    "llama.cpp": 330.422
    },
    "16": {
     "llama.cpp": 103.839,
-    "llama.bend (Bend 2.0.40)": 293.802
+    "llama.bend (Bend 2.0.40)": 185.793
    }
   }
  },
@@ -89,43 +102,43 @@
   "smollm2-135m": {
    "1": {
     "bend": "2.0.40",
-    "first": 77.2,
-    "last": 89.0,
-    "ms_per_position": 0.03
+    "first": 63.3,
+    "last": 80.5,
+    "ms_per_position": 0.044
    },
    "16": {
     "bend": "2.0.40",
-    "first": 60.4,
-    "last": 79.9,
-    "ms_per_position": 0.051
+    "first": 30.7,
+    "last": 57.8,
+    "ms_per_position": 0.07
    }
   },
   "smollm2-360m": {
    "1": {
     "bend": "2.0.40",
-    "first": 196.6,
-    "last": 213.3,
-    "ms_per_position": 0.044
+    "first": 169.7,
+    "last": 200.8,
+    "ms_per_position": 0.084
    },
    "16": {
     "bend": "2.0.40",
-    "first": 108.8,
-    "last": 125.1,
-    "ms_per_position": 0.042
+    "first": 54.5,
+    "last": 78.9,
+    "ms_per_position": 0.063
    }
   },
   "smollm2-1.7b": {
    "1": {
     "bend": "2.0.40",
-    "first": 882.3,
-    "last": 937.1,
-    "ms_per_position": 0.15
+    "first": 866.3,
+    "last": 914.3,
+    "ms_per_position": 0.127
    },
    "16": {
     "bend": "2.0.40",
-    "first": 293.2,
-    "last": 310.5,
-    "ms_per_position": 0.047
+    "first": 173.8,
+    "last": 201.6,
+    "ms_per_position": 0.074
    }
   }
  },
@@ -136,95 +149,120 @@
     "mb": 1135
    },
    "candle": {
-    "s": 0.2,
+    "s": 0.3,
     "mb": 790
    },
    "llama.bend (Bend 2.0.40)": {
     "s": 0.4,
-    "mb": 718
+    "mb": 713
    },
    "llama.cpp": {
     "s": 0.2,
-    "mb": 743
+    "mb": 729
    }
   },
   "smollm2-360m": {
    "candle": {
-    "s": 0.5,
+    "s": 0.6,
     "mb": 2107
    },
    "llama.bend (Bend 2.0.40)": {
-    "s": 0.8,
-    "mb": 2255
+    "s": 0.9,
+    "mb": 2270
    },
    "llama.cpp": {
-    "s": 0.2,
-    "mb": 1752
+    "s": 0.3,
+    "mb": 1736
    },
    "transformers": {
-    "s": 2.8,
-    "mb": 2437
+    "s": 2.7,
+    "mb": 2436
    }
   },
   "smollm2-1.7b": {
    "candle": {
-    "s": 3.2,
-    "mb": 9845
+    "s": 3.4,
+    "mb": 9844
    },
    "llama.bend (Bend 2.0.40)": {
-    "s": 3.6,
-    "mb": 6817
+    "s": 3.2,
+    "mb": 6911
    },
    "transformers": {
-    "s": 3.5,
+    "s": 3.4,
     "mb": 10158
    },
    "llama.cpp": {
-    "s": 0.8,
+    "s": 0.7,
     "mb": 8116
+   }
+  },
+  "llama3.2-1b": {
+   "transformers": {
+    "s": 3.6,
+    "mb": 7436
+   },
+   "llama.cpp": {
+    "s": 1.6,
+    "mb": 8891
+   },
+   "llama.bend (Bend 2.0.40)": {
+    "s": 2.8,
+    "mb": 5009
    }
   }
  },
  "same_output": {
   "smollm2-135m": true,
   "smollm2-360m": true,
-  "smollm2-1.7b": true
+  "smollm2-1.7b": true,
+  "llama3.2-1b": true
  },
  "own_clock": {
   "smollm2-135m": {
    "1": {
-    "llama.cpp": 23.6,
-    "candle": 27.4,
-    "llama.bend (Bend 2.0.40)": 75.8
+    "llama.cpp": 23.8,
+    "candle": 26.6,
+    "llama.bend (Bend 2.0.40)": 60.6
    },
    "16": {
-    "candle": 28.5,
-    "llama.bend (Bend 2.0.40)": 53.8,
-    "llama.cpp": 13.8
+    "candle": 27.8,
+    "llama.bend (Bend 2.0.40)": 26.4,
+    "llama.cpp": 13.7
    }
   },
   "smollm2-360m": {
    "1": {
-    "llama.cpp": 63.0,
-    "candle": 72.2,
-    "llama.bend (Bend 2.0.40)": 191.6
+    "llama.cpp": 63.7,
+    "candle": 72.0,
+    "llama.bend (Bend 2.0.40)": 167.3
    },
    "16": {
-    "candle": 79.8,
-    "llama.bend (Bend 2.0.40)": 100.5,
-    "llama.cpp": 27.8
+    "candle": 79.0,
+    "llama.bend (Bend 2.0.40)": 48.2,
+    "llama.cpp": 28.3
    }
   },
   "smollm2-1.7b": {
    "1": {
-    "candle": 299.8,
-    "llama.cpp": 329.1,
-    "llama.bend (Bend 2.0.40)": 868.2
+    "candle": 297.3,
+    "llama.cpp": 326.3,
+    "llama.bend (Bend 2.0.40)": 875.2
    },
    "16": {
-    "candle": 307.2,
-    "llama.bend (Bend 2.0.40)": 293.3,
-    "llama.cpp": 101.3
+    "candle": 307.4,
+    "llama.bend (Bend 2.0.40)": 174.6,
+    "llama.cpp": 101.4
+   }
+  },
+  "llama3.2-1b": {
+   "1": {
+    "llama.bend (Bend 2.0.40)": 626.1,
+    "llama.cpp": 228.2
+   },
+   "16": {
+    "llama.cpp": 71.0,
+    "llama.bend (Bend 2.0.40)": 117.4
    }
   }
  },
@@ -232,114 +270,144 @@
   "smollm2-135m": {
    "1": {
     "llama.cpp": [
-     23.6,
-     23.8
+     23.9,
+     23.9
     ],
     "transformers": [
-     26.8,
-     27.9
+     26.2,
+     28.7
     ],
     "candle": [
-     27.4,
-     27.5
+     26.6,
+     27.0
     ],
     "llama.bend (Bend 2.0.40)": [
-     75.6,
-     76.4
+     60.9,
+     61.6
     ]
    },
    "16": {
     "transformers": [
-     14.8,
-     21.6
+     28.6,
+     36.7
     ],
     "candle": [
-     28.6,
-     28.9
+     27.7,
+     28.6
     ],
     "llama.bend (Bend 2.0.40)": [
-     52.5,
-     54.7
+     26.7,
+     27.1
     ],
     "llama.cpp": [
-     13.5,
-     13.9
+     13.7,
+     13.8
     ]
    }
   },
   "smollm2-360m": {
    "1": {
     "llama.cpp": [
-     63.1,
-     63.1
+     63.7,
+     63.9
     ],
     "transformers": [
-     60.0,
-     60.7
+     58.2,
+     58.6
     ],
     "candle": [
-     72.1,
-     72.3
+     71.8,
+     72.2
     ],
     "llama.bend (Bend 2.0.40)": [
-     191.2,
-     192.6
+     164.7,
+     167.6
     ]
    },
    "16": {
     "candle": [
-     74.3,
-     84.9
+     75.9,
+     79.5
     ],
     "llama.bend (Bend 2.0.40)": [
-     99.5,
-     101.8
+     48.0,
+     48.8
     ],
     "llama.cpp": [
-     27.8,
-     28.0
+     27.7,
+     28.4
     ],
     "transformers": [
-     38.9,
-     39.4
+     37.7,
+     40.9
     ]
    }
   },
   "smollm2-1.7b": {
    "1": {
     "candle": [
-     297.4,
-     299.3
+     296.3,
+     297.1
     ],
     "transformers": [
-     239.1,
-     241.4
+     234.8,
+     235.5
     ],
     "llama.cpp": [
-     320.8,
-     329.2
+     322.2,
+     326.2
     ],
     "llama.bend (Bend 2.0.40)": [
-     865.4,
-     869.0
+     869.8,
+     876.1
     ]
    },
    "16": {
     "candle": [
-     298.8,
-     305.9
+     298.0,
+     307.1
     ],
     "llama.bend (Bend 2.0.40)": [
-     290.8,
-     293.9
+     174.0,
+     175.4
     ],
     "transformers": [
-     127.5,
-     138.8
+     131.6,
+     146.1
     ],
     "llama.cpp": [
-     101.1,
-     101.5
+     101.3,
+     101.6
+    ]
+   }
+  },
+  "llama3.2-1b": {
+   "1": {
+    "llama.bend (Bend 2.0.40)": [
+     623.9,
+     627.3
+    ],
+    "transformers": [
+     167.8,
+     168.2
+    ],
+    "llama.cpp": [
+     228.0,
+     228.3
+    ]
+   },
+   "16": {
+    "transformers": [
+     87.8,
+     90.9
+    ],
+    "llama.cpp": [
+     69.9,
+     71.3
+    ],
+    "llama.bend (Bend 2.0.40)": [
+     117.2,
+     117.6
     ]
    }
   }
