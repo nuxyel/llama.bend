@@ -2204,3 +2204,10 @@ so I measured it.
 - **`make check-llama3`** runs the 1B's suite (tokenizer, layer, forward, generation, prompt). CI does not: 2.5 GB.
 - **Left of L8.** The chat template of the Instruct checkpoint (it writes the date into the system message), and the
   BENCHMARK table on an idle machine.
+
+## 2026-12-21: bend-ml-llama 0.4.0.0 on BendHub
+
+- Published from `llama/` (`0x5bd8373978fd34d43ab46055500311ed`): Llama 3.2 1B's config and laws, `Cfg`'s two new
+  fields (`rs`, `eos`), and `tok3.bend`. A minor version: a program that builds a `Cfg` by hand changes. Checked from a
+  folder outside the repository: `demo/hello.bend` on the published package prints transformers' 128 tokens on the
+  135M, and `demo/tok3.bend` on it passes `test_tok3.py` (838 texts, 1,500 decodes).
