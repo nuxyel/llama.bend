@@ -58,17 +58,18 @@ def choose(pk: Pick, lg: List<&2, F32>, +j: Nat) -> Chosen:
       +cs = M.topk(k, lg)
       drawn(cs, M.sample.cs(cs, temp, M.top_of(cs), p, M.uniform(seed, U32.from_nat(j))))
 
-# the tokens left to generate after the token id: none after the end-of-text token (id 0)
-def left_after(+id: Nat, +left: Nat) -> Nat:
-  Bool.pick(Nat, Nat.is_eq(id, 0n), 0n, left)
+# the tokens left to generate after the token id: none after the end-of-text token (eos: the config's, 0 for SmolLM2,
+# 128001 for Llama 3.2)
+def left_after(+eos: Nat, +id: Nat, +left: Nat) -> Nat:
+  Bool.pick(Nat, Nat.is_eq(id, eos), 0n, left)
 
 # the same in a chat, where nothing more is generated after <|im_end|> (id 2) either
-def left_chat(chat: Bool, +id: Nat, +left: Nat) -> Nat:
+def left_chat(chat: Bool, +eos: Nat, +id: Nat, +left: Nat) -> Nat:
   match chat:
     case True{}:
-      Bool.pick(Nat, Nat.is_eq(id, 2n), 0n, left_after(id, left))
+      Bool.pick(Nat, Nat.is_eq(id, 2n), 0n, left_after(eos, id, left))
     case False{}:
-      left_after(id, left)
+      left_after(eos, id, left)
 
 # The new tokens, one at a time, as a generator yields them. Tok: a new token (am: its id and logit; cs: the
 # candidates of a draw), the model handed back, and the rest of the generation, which runs when it is given that model
@@ -97,7 +98,7 @@ def loop(fuel: Nat, +c: M.Cfg, +pk: Pick, +chat: Bool, -cap: Nat, +t: Nat, -inv:
       M.Out.then(Toks<c>, c, cap, t, M.forward_gen(c, cap, t, m, cs, M.step_room(t, p, cap, inv), tok), lg => nf => acts => cs2 => m2 =>
         +x = choose(pk, lg, j)
         +id = M.AM.i(Chosen.am(x))
-        Tok{Chosen.am(x), Chosen.cs(x), m2, m3 => loop(p, c, pk, chat, cap, 1n+t, M.step_inv(t, p, cap, inv), id, Nil{}, left_chat(chat, id, lp), 1n+j, m3, cs2)})
+        Tok{Chosen.am(x), Chosen.cs(x), m2, m3 => loop(p, c, pk, chat, cap, 1n+t, M.step_inv(t, p, cap, inv), id, Nil{}, left_chat(chat, M.Cfg.eos(c), id, lp), 1n+j, m3, cs2)})
 
 # the prompt's positions one after another (main.bend's forward_pre), then the new tokens: the path of a prompt of
 # one id, where there is nothing to share
@@ -114,7 +115,7 @@ def after(+c: M.Cfg, +pk: Pick, +chat: Bool, -cap: Nat, +plen: Nat, +lp: Nat, -i
   P.OutP.then(Toks<c>, c, cap, plen, o, lg => cs => m =>
     +x = choose(pk, lg, 0n)
     +id = M.AM.i(Chosen.am(x))
-    Tok{Chosen.am(x), Chosen.cs(x), m, m2 => loop(1n+lp, c, pk, chat, cap, plen, inv, id, Nil{}, left_chat(chat, id, lp), 1n, m2, cs)})
+    Tok{Chosen.am(x), Chosen.cs(x), m, m2 => loop(1n+lp, c, pk, chat, cap, plen, inv, id, Nil{}, left_chat(chat, M.Cfg.eos(c), id, lp), 1n, m2, cs)})
 
 # pp: the prompt's ids but one. One id runs position by position; two or more go through each layer together, with
 # room for the prompt and the 1 + lp new tokens
@@ -261,12 +262,12 @@ type Turn<-c: M.Cfg, -cap: Nat> is Type:
   Said{am: M.AM, cs: List<&2, M.Cand>, m: M.Model<c>, rest: M.Model<c> -> Turn<c, cap>}
   Over{why: Why, m: M.Model<c>, room: Nat, chat: Chat<c, cap>}
 
-def is_stop(+id: Nat) -> Bool:
-  Bool.or(Nat.is_eq(id, 0n), Nat.is_eq(id, 2n))
+def is_stop(+eos: Nat, +id: Nat) -> Bool:
+  Bool.or(Nat.is_eq(id, eos), Nat.is_eq(id, 2n))
 
 # an answer's last token as the conversation keeps it: a stop token is not kept
-def pend_of(+tok: Nat) -> Maybe<&2, Nat>:
-  Bool.pick(Maybe<&2, Nat>, is_stop(tok), None{}, Some{tok})
+def pend_of(+eos: Nat, +tok: Nat) -> Maybe<&2, Nat>:
+  Bool.pick(Maybe<&2, Nat>, is_stop(eos, tok), None{}, Some{tok})
 
 # tok: the answer's last token so far, which runs at position t when another is asked for (left of them; j so far).
 # room counts the positions left, with t + room = cap (inv), as loop's fuel does. The answer is over when no token
@@ -274,15 +275,15 @@ def pend_of(+tok: Nat) -> Maybe<&2, Nat>:
 def turn.go(room: Nat, +c: M.Cfg, +pk: Pick, -cap: Nat, +t: Nat, -inv: {Nat.add(t, room) == cap : Nat}, +tok: Nat, left: Nat, +j: Nat, m: M.Model<c>, cs: List<&1, M.KV<cap, t>>) -> Turn<c, cap>:
   match room left:
     case _ 0n:
-      Over{Bool.pick(Why, is_stop(tok), Stop{}, Count{}), m, room, Chat{t, pend_of(tok), cs}}
+      Over{Bool.pick(Why, is_stop(M.Cfg.eos(c), tok), Stop{}, Count{}), m, room, Chat{t, pend_of(M.Cfg.eos(c), tok), cs}}
     case 0n 1n+lp:
-      Over{Full{}, m, 0n, Chat{t, pend_of(tok), cs}}
+      Over{Full{}, m, 0n, Chat{t, pend_of(M.Cfg.eos(c), tok), cs}}
     case 1n++p 1n+lp:
       # bend-lint: disable-next bend-lint-rules/performance/unused_result -- nf is the logits' input, computed anyway; acts is empty not-expected-because: as in loop above
       M.Out.then(Turn<c, cap>, c, cap, t, M.forward_gen(c, cap, t, m, cs, M.step_room(t, p, cap, inv), tok), lg => nf => acts => cs2 => m2 =>
         +x = choose(pk, lg, j)
         +id = M.AM.i(Chosen.am(x))
-        Said{Chosen.am(x), Chosen.cs(x), m2, m3 => turn.go(p, c, pk, cap, 1n+t, M.step_inv(t, p, cap, inv), id, left_chat(True{}, id, lp), 1n+j, m3, cs2)})
+        Said{Chosen.am(x), Chosen.cs(x), m2, m3 => turn.go(p, c, pk, cap, 1n+t, M.step_inv(t, p, cap, inv), id, left_chat(True{}, M.Cfg.eos(c), id, lp), 1n+j, m3, cs2)})
 
 # after the turn's ids ran in one pass: the last position's logits choose the answer's first token, and the answer
 # goes on at position t with the caches the pass grew; 1 + lp tokens were asked for
@@ -290,7 +291,7 @@ def turn.first(+c: M.Cfg, +pk: Pick, -cap: Nat, +t: Nat, +room: Nat, -inv: {Nat.
   P.OutP.then(Turn<c, cap>, c, cap, t, o, lg => cs => m =>
     +x = choose(pk, lg, 0n)
     +id = M.AM.i(Chosen.am(x))
-    Said{Chosen.am(x), Chosen.cs(x), m, m2 => turn.go(room, c, pk, cap, t, inv, id, left_chat(True{}, id, lp), 1n, m2, cs)})
+    Said{Chosen.am(x), Chosen.cs(x), m, m2 => turn.go(room, c, pk, cap, t, inv, id, left_chat(True{}, M.Cfg.eos(c), id, lp), 1n, m2, cs)})
 
 # ids: the k ids the turn feeds, at positions t .. t + k - 1. When they fit in the room (f), they go through each
 # layer together (prompt.bend); when they do not, nothing runs and the conversation is handed back as it was
