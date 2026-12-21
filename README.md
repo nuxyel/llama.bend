@@ -184,6 +184,10 @@ to the system.
 
 The other models are one variable away: `make prep check MODEL=smollm2-360m`, or `MODEL=smollm2-1.7b`, and each
 one's instruct checkpoint (`MODEL=smollm2-360m-instruct`).
+Llama 3.2 1B, read from the open mirror `unsloth/Llama-3.2-1B` (2.5 GB): `make prep check-llama3 MODEL=llama3.2-1b`
+runs its tokenizer (in Bend, against `tokenizers`), one layer, the forward pass and twelve generations against
+`transformers`; its config adds Llama 3's RoPE scaling and its own end-of-text id, the layers are the same code. No
+chat template and no benchmark for it yet.
 Every loader reads the downloaded `model.safetensors` itself, so `make prep` writes no copy of the weights;
 `make prep F32=1` also writes the F32 copies (`w/<name>.bin`, 6.4 GB for the 1.7B) that `bend-ml-llama@0.2.0.0`'s
 loader reads.
