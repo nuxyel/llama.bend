@@ -2134,3 +2134,9 @@ so I measured it.
 - **Checklist** (`docs/release.md` section 2) on this code: `make laws`, `make check` on the 135M, `make bits` on 16
   threads and on one, `test_prompt.py`, `test_gen.py` on the 360M and the 1.7B, `test_chat_gen.py` and
   `test_chat_turns.py` on the 135M-Instruct: 0 failures; `par_att`'s two joins in the emitted C.
+
+## 2026-12-20: bend-ml-llama 0.3.2.0 on BendHub
+
+- Published from `llama/` (`0xb92d36166eaa002a503e7dd4100c6188`): the prompt's pass on arrays, the same API and bits
+  as 0.3.1.0. `demo/hello.bend` on the published package, from a folder outside the repository: transformers' 128
+  tokens. `GPU=off make bench`: transformers' tokens.
