@@ -21,10 +21,11 @@ The two thread counts must print the same ids and logit bits. Then, in the same 
 """
 import json, os, re, subprocess, sys, time
 
-from models import ROOT, D, T_DIR
+from models import ROOT, D, T_DIR, chat_stops
 
 EXE = sys.argv[1]
 TOL = 2e-4
+STOPS = chat_stops()  # the ids an answer stops after (end of text, end of a turn)
 SAMPLING = ["1.5", "50", "1.0", "42"]        # temperature, top-k, top-p, seed: hot enough to leave the greedy path
 failures = 0
 
@@ -78,7 +79,7 @@ def conversation(k, conv, threads):
         lg_err = max((abs(a - b) / abs(b) for a, b in zip(t["logits"], ref["logits"])), default=float("inf"))
         lg_ok = len(t["logits"]) == len(ref["logits"]) and lg_err <= TOL
         txt_ok = t["text"] == ref["answer"]
-        stop = bool(ref["gen"]) and ref["gen"][-1] in (0, 2)
+        stop = bool(ref["gen"]) and ref["gen"][-1] in STOPS
         why_ok = t["why"] == ("stop" if stop else "count")
         check(ids_ok and gen_ok and lg_ok and txt_ok and why_ok,
               f"  turn {j + 1} {ref['message']!r}: {len(ref['ids'])} ids in the conversation, {len(t['gen'])} new: "
@@ -87,7 +88,7 @@ def conversation(k, conv, threads):
               f"{'' if ref['template'] else ' (ids kept from a text that does not encode back to them)'}",
               f"bend:  {ran} {t['gen']} {t['text']!r}\n  torch: {ref['ids']} {ref['gen']} {ref['answer']!r}")
         ran += t["gen"][:-1]
-        pend = [] if not t["gen"] or t["gen"][-1] in (0, 2) else t["gen"][-1:]
+        pend = [] if not t["gen"] or t["gen"][-1] in STOPS else t["gen"][-1:]
     return turns
 
 
@@ -128,11 +129,11 @@ def main():
                   f"  turn {j + 1}, sampled: {len(t['gen'])} tokens, the same ids and logit bits as one prompt of "
                   f"{len(ran)} ids", f"with the caches: {t['gen']} {t['bits']}\n  as one prompt:   {got[0]} {got[1]}")
             ran += t["gen"][:-1]
-            pend = [] if not t["gen"] or t["gen"][-1] in (0, 2) else t["gen"][-1:]
+            pend = [] if not t["gen"] or t["gen"][-1] in STOPS else t["gen"][-1:]
 
     # as a person sees it
     code, out, err = run(["--chat", "-", str(n)], stdin=stdin)
-    want = "".join("> " + t["answer"] + "\n" + ("" if t["gen"][-1] in (0, 2) else f"(stopped at {n} tokens)\n")
+    want = "".join("> " + t["answer"] + "\n" + ("" if t["gen"][-1] in STOPS else f"(stopped at {n} tokens)\n")
                    for t in refs) + "> "
     body = out.split("\n", 1)[1] if "\n" in out else out          # past `weights loaded in ...`
     check(code == 0 and body == want, "conversation 1 without GEN_TRACE: the answers' texts after `> `",
