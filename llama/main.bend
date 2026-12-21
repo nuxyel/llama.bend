@@ -84,8 +84,14 @@ def add_assoc(a, b, c):
 # kv: key/value heads; g: query heads per key/value head; half: half a head (a head has 2·half numbers, so its
 # size is even by construction); f: the MLP's inner width; layers; vocab: the vocabulary (the embedding has
 # vocab rows, and the LM head is the embedding); eps: RMSNorm's epsilon; theta: RoPE's base.
+# RoPE's frequencies: plain (theta's powers), or Llama 3's scaling of them (rope_type "llama3": factor, low and high
+# frequency factors, the original context length), as transformers' _compute_llama3_parameters
+type RS is Data:
+  Plain{}
+  L3{factor: F32, low: F32, high: F32, orig: F32}
+
 type Cfg is Data:
-  Cfg{kv: Nat, g: Nat, half: Nat, f: Nat, layers: Nat, vocab: Nat, eps: F32, theta: F32}
+  Cfg{kv: Nat, g: Nat, half: Nat, f: Nat, layers: Nat, vocab: Nat, eps: F32, theta: F32, rs: RS, eos: Nat}
 
 # a head: 2·half numbers
 def head(+half: Nat) -> Nat:
@@ -93,43 +99,54 @@ def head(+half: Nat) -> Nat:
 
 def Cfg.half(+c: Cfg) -> Nat:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       half
 
 def Cfg.kv(+c: Cfg) -> Nat:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       kv
 
 def Cfg.g(+c: Cfg) -> Nat:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       g
 
 def Cfg.ffn(+c: Cfg) -> Nat:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       f
 
 def Cfg.layers(+c: Cfg) -> Nat:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       l
 
 def Cfg.vocab(+c: Cfg) -> Nat:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       v
 
 def Cfg.eps(+c: Cfg) -> F32:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       e
 
 def Cfg.theta(+c: Cfg) -> F32:
   match c:
-    case Cfg{kv, g, half, f, l, v, e, t}:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
       t
+
+def Cfg.rs(+c: Cfg) -> RS:
+  match c:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
+      r
+
+# the end-of-text id generation stops after (generation_config.json's eos_token_id)
+def Cfg.eos(+c: Cfg) -> Nat:
+  match c:
+    case Cfg{kv, g, half, f, l, v, e, t, r, s}:
+      s
 
 # the size of a head
 def Cfg.head(+c: Cfg) -> Nat:
@@ -149,15 +166,20 @@ def Cfg.kvw(+c: Cfg) -> Nat:
 
 # SmolLM2-135M (HuggingFaceTB/SmolLM2-135M): 3 key/value heads of 3 query heads each, heads of 64
 def smollm2_135m() -> Cfg:
-  Cfg{3n, 3n, 32n, 1536n, 30n, 49152n, 0.00001, 100000.0}
+  Cfg{3n, 3n, 32n, 1536n, 30n, 49152n, 0.00001, 100000.0, Plain{}, 0n}
 
 # SmolLM2-360M: 5 key/value heads of 3 query heads each, heads of 64
 def smollm2_360m() -> Cfg:
-  Cfg{5n, 3n, 32n, 2560n, 32n, 49152n, 0.00001, 100000.0}
+  Cfg{5n, 3n, 32n, 2560n, 32n, 49152n, 0.00001, 100000.0, Plain{}, 0n}
 
 # SmolLM2-1.7B: 32 key/value heads of one query head each (plain multi-head attention), heads of 64
 def smollm2_1_7b() -> Cfg:
-  Cfg{32n, 1n, 32n, 8192n, 24n, 49152n, 0.00001, 130000.0}
+  Cfg{32n, 1n, 32n, 8192n, 24n, 49152n, 0.00001, 130000.0, Plain{}, 0n}
+
+# Llama 3.2 1B (meta-llama/Llama-3.2-1B, read from the mirror unsloth/Llama-3.2-1B): 8 key/value heads of 4 query heads
+# each, heads of 64, RoPE base 500,000 with Llama 3's scaling (factor 32, low 1, high 4, original length 8192)
+def llama32_1b() -> Cfg:
+  Cfg{8n, 4n, 32n, 8192n, 16n, 128256n, 0.00001, 500000.0, L3{32.0, 1.0, 4.0, 8192.0}, 128001n}
 
 # LAW (the configs): SmolLM2-135M has 9 query heads of 64, a hidden size of 576 and keys of 192; SmolLM2-360M
 # has 15 query heads of 64, a hidden size of 960 and keys of 320; SmolLM2-1.7B has 32 query heads of 64, a hidden
@@ -178,6 +200,14 @@ law smollm2_1_7b_sizes:
   {Cfg.dim(smollm2_1_7b()) == 2048n : Nat} & {Cfg.heads(smollm2_1_7b()) == 32n : Nat} & {Cfg.head(smollm2_1_7b()) == 64n : Nat} & {Cfg.kvw(smollm2_1_7b()) == 2048n : Nat}
 
 def smollm2_1_7b_sizes():
+  ({==}, {==}, {==}, {==})
+
+# LAW (the configs): Llama 3.2 1B has 32 query heads of 64, a hidden size of 2048 and keys of 512 (8 key/value heads),
+# as its config.json says.
+law llama32_1b_sizes:
+  {Cfg.dim(llama32_1b()) == 2048n : Nat} & {Cfg.heads(llama32_1b()) == 32n : Nat} & {Cfg.head(llama32_1b()) == 64n : Nat} & {Cfg.kvw(llama32_1b()) == 512n : Nat}
+
+def llama32_1b_sizes():
   ({==}, {==}, {==}, {==})
 
 # ---- the layout: the shapes in the types add up to the number of values in the checkpoint ----
@@ -214,6 +244,14 @@ law layout_1_7b:
   {Cfg.size(smollm2_1_7b()) == (1711376384 : U32) : U32}
 
 def layout_1_7b():
+  {==}
+
+# LAW (layout): Llama 3.2 1B's shapes add up to 1,235,814,400 numbers, the values in its model.safetensors (the
+# embedding of 128,256 x 2048 is a fifth of them, and the head is tied to it).
+law layout_llama32_1b:
+  {Cfg.size(llama32_1b()) == (1235814400 : U32) : U32}
+
+def layout_llama32_1b():
   {==}
 
 # =====================================================================================================
@@ -395,8 +433,44 @@ def inv_freq.go(n: Nat, +i: Nat, +theta: F32, +hd: F32) -> List<&2, F32>:
     case 1n+p:
       (1.0 / F32.pow(theta, (F32.from_nat(Nat.mul(2n, i)) / hd : F32)) : F32) <> inv_freq.go(p, 1n+i, theta, hd)
 
+# 4 little-endian bytes -> F32 (U32 and F32 hold the same Word(32n): it is a bitcast)
+def bitcast(u: U32) -> F32:
+  match u:
+    case U32{w}:
+      F32{w}
+
+# Llama 3's scaling of one frequency f (transformers' _compute_llama3_parameters, its F32 operations in its order):
+# wl = 2π / f; past the original length's wavelength f / factor, under its quarter f, and in between a blend by
+# s = (orig / wl - low) / (high - low): (1 - s) · f / factor + s · f
+def l3_pick(big: Bool, mid: Bool, +f: F32, +fac: F32, +s: F32) -> F32:
+  match big mid:
+    case True{} _:
+      (f / fac : F32)
+    case False{} True{}:
+      ((((1.0 - s : F32) * f : F32) / fac : F32) + (s * f : F32) : F32)
+    case False{} False{}:
+      f
+
+def l3_one(+fac: F32, +lo: F32, +hi: F32, +orig: F32, +f: F32, +wl: F32) -> F32:
+  l3_pick(F32.is_gt(wl, (orig / lo : F32)), Bool.and(Bool.not(F32.is_lt(wl, (orig / hi : F32))), Bool.not(F32.is_gt(wl, (orig / lo : F32)))), f, fac, ((((orig / wl : F32) - lo : F32)) / (hi - lo : F32) : F32))
+
+def l3_scale(+fac: F32, +lo: F32, +hi: F32, +orig: F32, fs: List<&2, F32>) -> List<&2, F32>:
+  match fs:
+    case Nil{}:
+      Nil{}
+    case Con{+f, t}:
+      l3_one(fac, lo, hi, orig, f, (bitcast(1086918619) / f : F32)) <> l3_scale(fac, lo, hi, orig, t)
+
+def inv_freq_rs(rs: RS, fs: List<&2, F32>) -> List<&2, F32>:
+  match rs:
+    case Plain{}:
+      fs
+    case L3{+fac, +lo, +hi, +orig}:
+      l3_scale(fac, lo, hi, orig, fs)
+
+# 2π rounded to F32 (0x40C90FDB), as torch rounds the Python constant before dividing
 def inv_freq(+c: Cfg) -> List<&2, F32>:
-  inv_freq.go(Cfg.half(c), 0n, Cfg.theta(c), F32.from_nat(Cfg.head(c)))
+  inv_freq_rs(Cfg.rs(c), inv_freq.go(Cfg.half(c), 0n, Cfg.theta(c), F32.from_nat(Cfg.head(c))))
 
 def angles(+t: F32, fs: List<&2, F32>) -> List<&2, F32>:
   match fs:
@@ -1740,12 +1814,6 @@ def sample_below(xs, temp, k, p, u, pos):
 # reader is bend-ml's (MIT).
 # =====================================================================================================
 
-# 4 little-endian bytes -> F32 (U32 and F32 hold the same Word(32n): it is a bitcast)
-def bitcast(u: U32) -> F32:
-  match u:
-    case U32{w}:
-      F32{w}
-
 def f32_le(+b0: U32, +b1: U32, +b2: U32, +b3: U32) -> F32:
   bitcast((b0 + (b1 * 256 : U32) + (b2 * 65536 : U32) + (b3 * 16777216 : U32) : U32))
 
@@ -1899,7 +1967,8 @@ def check_span(+path: String, +hi: U32, +lo: U32, +n: Nat, +t: Nat) -> IO(Unit):
     m : File & Result<&1, &1, U32 & String, U32> <- File.size(f)
     span_ok(m, hi, lo, (lo + U32.from_nat(Nat.mul(n, 2n)) : U32), path, t)
 
-# ---- the config file: kv g half f layers vocab, then the bits of eps and theta as F32, in decimal ----
+# ---- the config file: kv g half f layers vocab, then the bits of eps and theta as F32, in decimal; then Llama 3's RoPE
+# scaling (4 numbers) when the model has it, and the end-of-text id when it is not 0 ----
 
 def rb_done(m: File & Result<&1, &1, U32 & String, List<&2, U32>>) -> IO(List<&2, U32>):
   (f, r) = m
@@ -1941,9 +2010,15 @@ def u32s(+bs: List<&2, U32>) -> List<&2, U32>:
 def cfg_of(+path: String, xs: List<&2, U32>) -> IO(Cfg):
   match xs:
     case Con{+kv, Con{+g, Con{+half, Con{+f, Con{+l, Con{+v, Con{+e, Con{+t, Nil{}}}}}}}}}:
-      IO.pure(Cfg, Cfg{U32.to_nat(kv), U32.to_nat(g), U32.to_nat(half), U32.to_nat(f), U32.to_nat(l), U32.to_nat(v), bitcast(e), bitcast(t)})
+      IO.pure(Cfg, Cfg{U32.to_nat(kv), U32.to_nat(g), U32.to_nat(half), U32.to_nat(f), U32.to_nat(l), U32.to_nat(v), bitcast(e), bitcast(t), Plain{}, 0n})
+    case Con{+kv, Con{+g, Con{+half, Con{+f, Con{+l, Con{+v, Con{+e, Con{+t, Con{+s, Nil{}}}}}}}}}}:
+      IO.pure(Cfg, Cfg{U32.to_nat(kv), U32.to_nat(g), U32.to_nat(half), U32.to_nat(f), U32.to_nat(l), U32.to_nat(v), bitcast(e), bitcast(t), Plain{}, U32.to_nat(s)})
+    case Con{+kv, Con{+g, Con{+half, Con{+f, Con{+l, Con{+v, Con{+e, Con{+t, Con{+fa, Con{+lo, Con{+hi, Con{+o, Nil{}}}}}}}}}}}}}:
+      IO.pure(Cfg, Cfg{U32.to_nat(kv), U32.to_nat(g), U32.to_nat(half), U32.to_nat(f), U32.to_nat(l), U32.to_nat(v), bitcast(e), bitcast(t), L3{bitcast(fa), bitcast(lo), bitcast(hi), bitcast(o)}, 0n})
+    case Con{+kv, Con{+g, Con{+half, Con{+f, Con{+l, Con{+v, Con{+e, Con{+t, Con{+fa, Con{+lo, Con{+hi, Con{+o, Con{+s, Nil{}}}}}}}}}}}}}}:
+      IO.pure(Cfg, Cfg{U32.to_nat(kv), U32.to_nat(g), U32.to_nat(half), U32.to_nat(f), U32.to_nat(l), U32.to_nat(v), bitcast(e), bitcast(t), L3{bitcast(fa), bitcast(lo), bitcast(hi), bitcast(o)}, U32.to_nat(s)})
     case _:
-      IO.die(Cfg, 1, path ++ ": expected 8 numbers (kv g half f layers vocab eps_bits theta_bits); run make prep again")
+      IO.die(Cfg, 1, path ++ ": expected kv g half f layers vocab eps_bits theta_bits, then Llama 3's RoPE scaling (factor low high orig, as F32 bits) if the model has it, then the end-of-text id if it is not 0; run make prep again")
 
 # the config of the model in dir (written by reference/prep.py)
 def read_cfg(+dir: String) -> IO(Cfg):
