@@ -2239,3 +2239,18 @@ so I measured it.
   1%). I did not find out why; the comparisons above are within the night.
 - The thread-count table, the conversation turns and the GPU numbers are still 2026-11-12's and v1.6.0's code; the
   files say so.
+
+## 2026-12-21: a second idle round: the 1.7B's one-thread gap, and v1.8.0 by thread count
+
+- Right after the first round (03:16 to 03:35, load 0.00), v1.6.0 against v1.8.0 on one thread under `perf stat`, 32
+  tokens, 5 alternated rounds: the 1.7B 831.6 against 840.9 ms (ranges overlapping), 136.3 and 136.8 G cycles, 577.3
+  and 569.8 G instructions; the 360M 174.2 against 164.5 (apart). **The 8% of the first round does not repeat**, so
+  BENCHMARK and the README no longer call it a loss. Cache counters: v1.8.0 has a third fewer L1 data misses on the
+  1.7B and less than half on the 360M, the same LLC misses. A profile of the 1.7B on one thread: `gemm` 83% (v1.6.0)
+  and 85% (v1.8.0); the layer's list functions, about 1.5%, are gone. On one thread the 1.7B is the products.
+- **v1.8.0 by thread count** (1 to 22, own clock): two threads halve the one-thread token on every model (0.47 to
+  0.54 of it; 0.52 to 0.68 with the lists); the 135M is flat from 4 to 12 threads (23.6 to 24.5 ms), the 360M fastest
+  on 12 (45.3), the 1.7B flat from 12 (149 to 153). 16 threads cost the small models 11% and 4% over their best, 22
+  threads 22% and 16%. The band rule of `336819b` was chosen on lists; with arrays its counts are no longer the
+  turning points (the 135M was best on 8, now anywhere from 4 to 12).
+- Raw rows: [`bench/2026-12-21-threads/`](bench/2026-12-21-threads/).
