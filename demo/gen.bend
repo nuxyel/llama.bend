@@ -39,6 +39,7 @@ import ../llama/main.bend as M
 import ../llama/tok.bend as K
 import ../llama/gen.bend as G
 import ../llama/load.bend as L
+import ../llama/tok3.bend as T
 
 # ---- printing the tokens ----
 
@@ -164,7 +165,20 @@ def show_pick(pk: G.Pick) -> IO(Unit):
     case G.Draw{+temp, k, +p, seed}:
       IO.print("sampling: temp " ++ U32.show(bits(temp)) ++ " " ++ F32.show(temp) ++ " top_k " ++ Nat.show(k) ++ " top_p " ++ U32.show(bits(p)) ++ " " ++ F32.show(p) ++ " seed " ++ U32.show(seed))
 
-def start2(+c: M.Cfg, model: M.Model<c>, +o: Opts, tb: K.Tables, +ids: List<&2, Nat>, +n: Nat) -> IO(Unit):
+# the model's tokenizer: SmolLM2's (merges_num.txt and perm.txt, llama/tok.bend) or Llama 3's (vocab3.txt,
+# llama/tok3.bend), chosen by which files reference/prep.py wrote
+type TK is Data:
+  Smol{tb: K.Tables}
+  Ll3{t: T.T3}
+
+def tk_decode(tk: TK, ids: List<&2, Nat>) -> String:
+  match tk:
+    case Smol{tb}:
+      K.decode(tb, ids)
+    case Ll3{t}:
+      T.decode(t, ids)
+
+def start2(+c: M.Cfg, model: M.Model<c>, +o: Opts, tb: TK, +ids: List<&2, Nat>, +n: Nat) -> IO(Unit):
   match ids:
     case Nil{}:
       IO.print("empty prompt")
@@ -174,18 +188,34 @@ def start2(+c: M.Cfg, model: M.Model<c>, +o: Opts, tb: K.Tables, +ids: List<&2, 
         show_pick(Opts.pk(o))
         IO.print("prompt ids: " ++ show_nats(ids))
         gen : List<&2, Nat> <- show_toks(n, c, o, t0ms, toks(Opts.seq(o), c, model, Opts.pk(o), Opts.chat(o), ids, n), Nil{})
-        IO.print("text: " ++ K.decode(tb, List.append(&2, Nat, ids, gen)))
+        IO.print("text: " ++ tk_decode(tb, List.append(&2, Nat, ids, gen)))
+
+# a text's ids as `tokenizers` gives them by default: Llama 3's with <|begin_of_text|> (128000) first, SmolLM2's alone
+def tk_encode(tk: TK, text: String) -> List<&2, Nat>:
+  match tk:
+    case Smol{tb}:
+      K.encode(tb, text)
+    case Ll3{t}:
+      128000n <> T.encode(t, text)
+
+# SmolLM2-Instruct's chat template; Llama 3.2 has none here yet, so a chat on it has no ids ("empty prompt")
+def tk_chat(tk: TK, ms: List<&2, String>, gen: Bool) -> List<&2, Nat>:
+  match tk:
+    case Smol{tb}:
+      K.chat(tb, ms, gen)
+    case Ll3{t}:
+      Nil{}
 
 # the prompt's ids: its text, or in chat mode one user turn in SmolLM2-Instruct's template; with ids set (GEN_IDS=1)
 # the numbers written in it, as they are
-def prompt_ids(ids: Bool, chat: Bool, tb: K.Tables, prompt: String) -> List<&2, Nat>:
+def prompt_ids(ids: Bool, chat: Bool, tb: TK, prompt: String) -> List<&2, Nat>:
   match ids chat:
     case True{} _:
       K.nums(K.utf8_of(String.to_list(prompt)))
     case False{} True{}:
-      K.chat(tb, ["user", prompt], True{})
+      tk_chat(tb, ["user", prompt], True{})
     case False{} False{}:
-      K.encode(tb, prompt)
+      tk_encode(tb, prompt)
 
 # ---- a conversation from standard input ----
 
@@ -217,14 +247,14 @@ def piece(+text: String, +shown: Nat) -> IO(Nat):
 
 # a new token on the screen: its line (trace), or what it adds to the answer's text. gen: the answer's ids with the
 # new one, newest first
-def tok_out(trace: Bool, +o: Opts, +tb: K.Tables, +t0: Nat, +am: M.AM, cs: List<&2, M.Cand>, gen: List<&2, Nat>, +shown: Nat) -> IO(Nat):
+def tok_out(trace: Bool, +o: Opts, +tb: TK, +t0: Nat, +am: M.AM, cs: List<&2, M.Cand>, gen: List<&2, Nat>, +shown: Nat) -> IO(Nat):
   match trace:
     case True{}:
       do IO<Nat>:
         tok_line(o, t0, am, cs)
         return shown
     case False{}:
-      piece(K.decode(tb, List.reverse(&2, Nat, gen)), shown)
+      piece(tk_decode(tb, List.reverse(&2, Nat, gen)), shown)
 
 # the end of an answer on the screen: `text: <answer>` (trace), or what is left of its text and the end of the line
 def end_out(trace: Bool, text: String, shown: Nat) -> IO(Unit):
@@ -236,7 +266,7 @@ def end_out(trace: Bool, text: String, shown: Nat) -> IO(Unit):
 
 # an answer, token by token as llama/gen.bend's turn hands it over (s); fuel: one more than the tokens asked for;
 # gen: the ids so far, newest first; shown: the characters of the answer on the screen
-def say(fuel: Nat, -c: M.Cfg, -cap: Nat, +o: Opts, +tb: K.Tables, +t0: Nat, s: G.Turn<c, cap>, +gen: List<&2, Nat>, +shown: Nat) -> IO(After<c, cap>):
+def say(fuel: Nat, -c: M.Cfg, -cap: Nat, +o: Opts, +tb: TK, +t0: Nat, s: G.Turn<c, cap>, +gen: List<&2, Nat>, +shown: Nat) -> IO(After<c, cap>):
   match fuel s:
     case 1n+p G.Said{+am, cs, m, rest}:
       do IO<After<c, cap>>:
@@ -244,10 +274,20 @@ def say(fuel: Nat, -c: M.Cfg, -cap: Nat, +o: Opts, +tb: K.Tables, +t0: Nat, s: G
         say(p, c, cap, o, tb, t0, rest(m), M.AM.i(am) <> gen, sh)
     case _ G.Over{why, m, room, chat}:
       do IO<After<c, cap>>:
-        end_out(Opts.trace(o), K.decode(tb, List.reverse(&2, Nat, gen)), shown)
+        end_out(Opts.trace(o), tk_decode(tb, List.reverse(&2, Nat, gen)), shown)
         return After{why, m, room, chat, List.reverse(&2, Nat, gen)}
     case 0n G.Said{am, cs, m, rest}:
       IO.die(After<c, cap>, 1, "gen: an answer of more tokens than asked for")
+
+# whether a turn left the conversation as it was: its ids did not fit, or it asked for nothing
+def idle(why: G.Why) -> Bool:
+  match why:
+    case G.Unfit{need}:
+      True{}
+    case G.Idle{}:
+      True{}
+    case _:
+      False{}
 
 def why_name(why: G.Why) -> String:
   match why:
@@ -285,16 +325,6 @@ def why_out(trace: Bool, why: G.Why, +n: Nat, +room: Nat, +cap: Nat) -> IO(Unit)
     case False{}:
       why_text(why, n, room, cap)
 
-# whether a turn left the conversation as it was: its ids did not fit, or it asked for nothing
-def idle(why: G.Why) -> Bool:
-  match why:
-    case G.Unfit{need}:
-      True{}
-    case G.Idle{}:
-      True{}
-    case _:
-      False{}
-
 # before a turn is read: `> ` for a person
 def ask(trace: Bool) -> IO(Unit):
   match trace:
@@ -313,14 +343,21 @@ def ids_out(trace: Bool, ids: List<&2, Nat>) -> IO(Unit):
     case False{}:
       IO.pure(Unit, Unit{})
 
+def tk_chat_next(tk: TK, msg: String) -> List<&2, Nat>:
+  match tk:
+    case Smol{tb}:
+      K.chat_next(tb, msg)
+    case Ll3{t}:
+      Nil{}
+
 # the ids of a turn: the first one opens the conversation in the chat template; the others continue it after an
 # answer
-def turn_ids(first: Bool, tb: K.Tables, msg: String) -> List<&2, Nat>:
+def turn_ids(first: Bool, tb: TK, msg: String) -> List<&2, Nat>:
   match first:
     case True{}:
-      K.chat(tb, ["user", msg], True{})
+      tk_chat(tb, ["user", msg], True{})
     case False{}:
-      K.chat_next(tb, msg)
+      tk_chat_next(tb, msg)
 
 # cs without its first character, when that is a line feed or a carriage return
 def chomp1(cs: List<&2, Char>) -> List<&2, Char>:
@@ -357,7 +394,7 @@ def line_then(r: File & Result<&1, &1, U32 & String, String>, eof: File -> IO(Un
 
 # The conversation: a line of f is a user turn, answered with n tokens at most on top of the caches the turns before
 # it left (ch); first: no turn has run yet, so the next one opens the conversation; turns bounds the number of turns
-def talk(turns: Nat, +c: M.Cfg, +cap: Nat, +o: Opts, +tb: K.Tables, +n: Nat, +first: Bool, f: File, ch: G.Chat<c, cap>, m: M.Model<c>) -> IO(Unit):
+def talk(turns: Nat, +c: M.Cfg, +cap: Nat, +o: Opts, +tb: TK, +n: Nat, +first: Bool, f: File, ch: G.Chat<c, cap>, m: M.Model<c>) -> IO(Unit):
   match turns:
     case 0n:
       File.close(f)
@@ -376,7 +413,7 @@ def talk(turns: Nat, +c: M.Cfg, +cap: Nat, +o: Opts, +tb: K.Tables, +n: Nat, +fi
                 why_out(Opts.trace(o), why, n, room, cap)
                 talk(p, c, cap, o, tb, n, Bool.and(first, idle(why)), f2, ch2, m2)))
 
-def talk_open(r: Result<&1, &1, U32 & String, File>, +c: M.Cfg, +o: Opts, +tb: K.Tables, +n: Nat, m: M.Model<c>) -> IO(Unit):
+def talk_open(r: Result<&1, &1, U32 & String, File>, +c: M.Cfg, +o: Opts, +tb: TK, +n: Nat, m: M.Model<c>) -> IO(Unit):
   match r:
     case Done{f}:
       talk(1000000n, c, Opts.ctx(o), o, tb, n, True{}, f, G.Chat.start(c, Opts.ctx(o)), m)
@@ -384,7 +421,7 @@ def talk_open(r: Result<&1, &1, U32 & String, File>, +c: M.Cfg, +o: Opts, +tb: K
       IO.print("gen: cannot read the standard input")
 
 # conv: a conversation from the standard input (the message is "-" in chat mode); otherwise one prompt
-def start(conv: Bool, +c: M.Cfg, model: M.Model<c>, +o: Opts, +tb: K.Tables, prompt: String, +n: Nat) -> IO(Unit):
+def start(conv: Bool, +c: M.Cfg, model: M.Model<c>, +o: Opts, +tb: TK, prompt: String, +n: Nat) -> IO(Unit):
   match conv:
     case True{}:
       do IO<Unit>:
@@ -395,7 +432,7 @@ def start(conv: Bool, +c: M.Cfg, model: M.Model<c>, +o: Opts, +tb: K.Tables, pro
       start2(c, model, o, tb, prompt_ids(Opts.ids(o), Opts.chat(o), tb, prompt), n)
 
 # refuse to run on a malformed merges table (checked before the weights are loaded)
-def run2(mt: Maybe<&2, K.Tables>, +dir: String, +o: Opts, +prompt: String, +n: Nat) -> IO(Unit):
+def run2(mt: Maybe<&2, TK>, +dir: String, +o: Opts, +prompt: String, +n: Nat) -> IO(Unit):
   match mt:
     case Some{+tb}:
       do IO<Unit>:
@@ -436,13 +473,37 @@ def ctx_env(r: Result<&1, &1, U32 & String, String>) -> Nat:
     case Fail{e}:
       2048n
 
-# the tokenizer's tables; with ids (GEN_IDS=1) a model without them runs too (K.read_tables_or_empty)
-def tables_io(ids: Bool, +dir: String) -> IO(Maybe<&2, K.Tables>):
+def smol_of(mt: Maybe<&2, K.Tables>) -> Maybe<&2, TK>:
+  match mt:
+    case Some{tb}:
+      Some{Smol{tb}}
+    case None{}:
+      None{}
+
+# SmolLM2's tables; with ids (GEN_IDS=1) a model without them runs too (K.read_tables_or_empty)
+def smol_io(ids: Bool, +dir: String) -> IO(Maybe<&2, TK>):
   match ids:
     case True{}:
-      K.read_tables_or_empty(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
+      do IO<Maybe<&2, TK>>:
+        mt : Maybe<&2, K.Tables> <- K.read_tables_or_empty(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
+        return smol_of(mt)
     case False{}:
-      K.read_tables(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
+      do IO<Maybe<&2, TK>>:
+        mt : Maybe<&2, K.Tables> <- K.read_tables(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
+        return smol_of(mt)
+
+def tk_pick(v3: List<&2, U32>, ids: Bool, +dir: String) -> IO(Maybe<&2, TK>):
+  match v3:
+    case Nil{}:
+      smol_io(ids, dir)
+    case Con{b, t}:
+      IO.pure(Maybe<&2, TK>, Some{Ll3{T.tables(K.nums(Con{b, t}))}})
+
+# the tokenizer of the model in dir: Llama 3's if it has vocab3.txt, else SmolLM2's
+def tables_io(ids: Bool, +dir: String) -> IO(Maybe<&2, TK>):
+  do IO<Maybe<&2, TK>>:
+    v3 : List<&2, U32> <- K.read_bytes_or_nil(dir ++ "/vocab3.txt")
+    tk_pick(v3, ids, dir)
 
 def run1(+dir: String, +chat: Bool, prompt: String, mn: Maybe<&2, Nat>, mp: Maybe<&2, G.Pick>) -> IO(Unit):
   match mn mp:
@@ -454,7 +515,7 @@ def run1(+dir: String, +chat: Bool, prompt: String, mn: Maybe<&2, Nat>, mp: Mayb
         t : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_TRACE")
         x : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_CTX")
         +ids : Bool = cands_env(i)
-        mt : Maybe<&2, K.Tables> <- tables_io(ids, dir)
+        mt : Maybe<&2, TK> <- tables_io(ids, dir)
         run2(mt, dir, Opts{pk, chat, cands_env(r), cands_env(q), ids, cands_env(t), ctx_env(x)}, prompt, n)
     case _ _:
       usage()
