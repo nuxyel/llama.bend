@@ -436,6 +436,14 @@ def ctx_env(r: Result<&1, &1, U32 & String, String>) -> Nat:
     case Fail{e}:
       2048n
 
+# the tokenizer's tables; with ids (GEN_IDS=1) a model without them runs too (K.read_tables_or_empty)
+def tables_io(ids: Bool, +dir: String) -> IO(Maybe<&2, K.Tables>):
+  match ids:
+    case True{}:
+      K.read_tables_or_empty(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
+    case False{}:
+      K.read_tables(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
+
 def run1(+dir: String, +chat: Bool, prompt: String, mn: Maybe<&2, Nat>, mp: Maybe<&2, G.Pick>) -> IO(Unit):
   match mn mp:
     case Some{n} Some{pk}:
@@ -445,8 +453,9 @@ def run1(+dir: String, +chat: Bool, prompt: String, mn: Maybe<&2, Nat>, mp: Mayb
         i : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_IDS")
         t : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_TRACE")
         x : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_CTX")
-        mt : Maybe<&2, K.Tables> <- K.read_tables(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
-        run2(mt, dir, Opts{pk, chat, cands_env(r), cands_env(q), cands_env(i), cands_env(t), ctx_env(x)}, prompt, n)
+        +ids : Bool = cands_env(i)
+        mt : Maybe<&2, K.Tables> <- tables_io(ids, dir)
+        run2(mt, dir, Opts{pk, chat, cands_env(r), cands_env(q), ids, cands_env(t), ctx_env(x)}, prompt, n)
     case _ _:
       usage()
 
