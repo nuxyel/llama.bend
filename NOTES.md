@@ -2272,3 +2272,21 @@ so I measured it.
   16; the 360M's 140, 42.7 and 35.0; the 1.7B's 785, 211 and 128. The head is 19% of the 135M's one-thread token.
 - **Next.** The products' parallel split on the small models (seven products a layer, each its own fork tree over
   bands), not the code around them. Raw rows: [`bench/2026-12-21-probe/`](bench/2026-12-21-probe/).
+
+## 2026-12-21: L8, third step: Llama 3.2 1B Instruct and its chat template in Bend
+
+- **The checkpoint.** `unsloth/Llama-3.2-1B-Instruct` at `5a8abab`, the mirror of the base model; the same
+  `tokenizer.json`. `make prep MODEL=llama3.2-1b-instruct` writes its `cfg.txt` (end of text 128001) and `vocab3.txt`.
+- **The template** (`llama/tok3.bend`, `chat` and `chat_next`), Meta's without tools: `<|begin_of_text|>`, a system
+  turn with "Cutting Knowledge Date: December 2023" and "Today Date: <date>", every message trimmed as Python's
+  `strip` does, between its header and `<|eot_id|>`, and the assistant's header to ask for the answer. The text
+  between two special tokens is encoded alone, as `tokenizers` splits on them first. transformers writes the day it
+  runs; the tests fix the date (`CHAT_DATE` in `reference/models.py`, `GEN_DATE` in `demo/gen.bend`, both 26 Jul
+  2024, the template's own default without a clock). A special token typed inside a message is encoded as text.
+- **The stop.** A chat answer ends at `<|eot_id|>` (128009) or `<|eom_id|>` (128008), as the checkpoint's
+  `generation_config.json`; SmolLM2's chats still end at `<|im_end|>` (`turn_end` in `llama/gen.bend`).
+- **Result.** `make check-llama3-chat`: the twelve chat prompts give transformers' ids and text (chosen logits within
+  1.1e-6), and the three conversations of three turns, their caches kept, give the ids and logit bits of each turn
+  run again as one prompt, sampled too. `make check` on the 135M, the 135M-Instruct's chat tests and
+  `make check-llama3` pass unchanged.
+- **Left of L8.** Nothing but a release: the BENCHMARK has the 1B since this morning's idle run.
