@@ -3,7 +3,8 @@
 
   reference/.venv/bin/python reference/test_prompt.py <compiled gen>
 
-For prompts of 1, 2, 7 and 77 ids and one chat turn, on one thread and on 16: the two runs must print the same
+For prompts of 1, 2, 7 and 77 ids (SmolLM2's counts; each model's own, from `tokenizers`) and one chat turn (SmolLM2
+only: Llama 3.2 has no chat template here yet), on one thread and on 16: the two runs must print the same
 prompt ids, the same generated ids with the same logit bits, and the same text. Eight tokens are generated after
 each prompt, so every layer's cache is read back: a cache that differed in one number would move a logit bit.
 A prompt of one id takes the position-by-position path in both runs; it is here so that the switch between the two
@@ -11,7 +12,7 @@ paths is tested at its edge.
 """
 import os, re, subprocess, sys
 
-from models import ROOT, D
+from models import ROOT, D, HF
 
 EXE = sys.argv[1]
 N_NEW = 8
@@ -43,8 +44,16 @@ def run(args, threads, seq):
 
 
 def main():
+    from tokenizers import Tokenizer
+    hf = Tokenizer.from_file(os.path.join(HF, "tokenizer.json"))
+    llama3 = os.path.exists(os.path.join(D, "vocab3.txt"))
     failures = 0
     for n_ids, args in CASES:
+        if args[0] == "--chat" and llama3:
+            print(f"skip  a chat turn: no chat template for this model yet")
+            continue
+        if args[0] != "--chat":
+            n_ids = len(hf.encode(args[0]).ids)  # the default special tokens, as demo/gen.bend's prompt
         for threads in (1, 16):
             a, b = run(args, threads, False), run(args, threads, True)
             ok = (a["exit"] == 0 and b["exit"] == 0 and a["ids"] is not None and len(a["ids"]) == n_ids

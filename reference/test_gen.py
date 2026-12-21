@@ -45,8 +45,9 @@ def main():
             print(f"  bend:  {p_ids} {gen}\n  torch: {c['ids']} {c['gen']}\n  bend text:  {text!r}\n  torch text: {c['text']!r}")
             if r.returncode != 0:
                 print(r.stderr.decode("utf-8", "replace")[-2000:])
-    # a malformed merges table is refused before anything else is read: the folder holds no weights and no cfg.txt
-    if not IDS:
+    # a malformed merges table is refused before anything else is read: the folder holds no weights and no cfg.txt.
+    # Only SmolLM2's tokenizer has a merges table (Llama 3's reads vocab3.txt alone)
+    if not IDS and not os.path.exists(os.path.join(D, "vocab3.txt")):
         with tempfile.TemporaryDirectory() as d:
             shutil.copy(os.path.join(D, "perm.txt"), d)
             for name, merges in [("odd count", "104 101 256"), ("forward reference", "104 101 300 108")]:
