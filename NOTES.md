@@ -2145,3 +2145,31 @@ so I measured it.
 
 - PR #23, CI green, merged as 69ce078, tag `v1.7.1`, GitHub release: the prompt's pass on arrays with
   `bend-ml-llama@0.3.2.0`.
+
+## 2026-12-20: L8, Llama 3.2 1B, first step: the model, token for token
+
+- **Weights.** From the open mirror `unsloth/Llama-3.2-1B` at `9535bd9b` (`meta-llama/Llama-3.2-1B` is gated; my
+  choice). `model.safetensors` 2,471,645,608 bytes, SHA256 `68a2e4be…6809a`; `tokenizer.json` `6b9e4e7f…537b`;
+  `config.json` `8f028e2c…78dd`, which carries the mirror's `unsloth_fixed` and a `pad_token_id` (128004). I could
+  not compare it with Meta's without a token. The tests below run transformers on this same config, so they check
+  Bend against it, not the config against Meta's.
+- **Config and laws.** `llama32_1b()`: 8 key/value heads of 4 query heads, heads of 64, feed-forward 8192, 16 layers,
+  vocabulary 128,256. `llama32_1b_sizes` (hidden 2048, 32 heads, keys of 512) and `layout_llama32_1b` (1,235,814,400
+  values, the checkpoint's count) check. The README's claim holds so far: the layers are SmolLM2's code, and only the
+  config changed, plus two things the config now carries:
+  - **RoPE's `llama3` scaling** (`RS`: `Plain{}` or `L3{factor, low, high, orig}`), transformers'
+    `_compute_llama3_parameters` in its F32 order, with 2π rounded to F32 as torch does. `inv_freq` is bit for bit the
+    model's buffer (0 of 32 differ).
+  - **The end-of-text id** (`Cfg.eos`): generation stopped at id 0, SmolLM2's `<|endoftext|>`, which on Llama 3 is
+    `!`. It stops at the config's id now (128001 for the 1B).
+  - `cfg.txt` gets the four scaling numbers and the id only when a model has them, so SmolLM2's files are unchanged.
+- **Tests.** The layer test on layers 0 and 15 and a 40-position case: every intermediate within tolerance (the
+  reference took layer 15's output from `hidden_states`, which for the last layer is after the final norm; it now
+  takes the layer's own output, the same as before for every other layer). The forward pass on the 11 prompts: logits
+  within 6.4e-6, the same argmax at every position. The 12 greedy generations of 32 tokens (`test_gen.py --ids`,
+  the prompt as `tokenizers`' ids): the same ids as transformers, chosen logits within 1.0e-6.
+- **Running it.** `GEN_IDS=1 gen data/llama3.2-1b "<ids>" n`: with `GEN_IDS=1`, `gen` reads empty tokenizer tables
+  when a model has none, so its `text:` line is empty. About 6 s for 32 tokens on 16 threads on a busy machine.
+- **Left.** The tokenizer (the plan's step 4: the cl100k-style splitter, `ignore_merges`, 280,147 merges of which
+  152,403 rebuild a token an earlier rule made, ids not in rule order), `<|begin_of_text|>` first, then the
+  BENCHMARK table on an idle machine.
