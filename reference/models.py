@@ -53,3 +53,15 @@ def sizes():
     heads = c["num_attention_heads"]
     hd = c.get("head_dim") or c["hidden_size"] // heads
     return c["hidden_size"], heads, c["num_key_value_heads"], hd, c["num_hidden_layers"], c["vocab_size"]
+
+
+def end_of_text():
+    """The id of the tokenizer's end-of-text token, which a plain prompt's generation stops after: <|endoftext|> for
+    SmolLM2, base and instruct (0), <|end_of_text|> for Llama 3 (128001). An instruct config's eos_token_id names its
+    turn's end instead (SmolLM2-Instruct's <|im_end|>, 2), which a plain prompt does not stop at."""
+    tok = json.load(open(os.path.join(HF, "tokenizer.json")))
+    named = {t["content"]: t["id"] for t in tok["added_tokens"]}
+    for name in ("<|end_of_text|>", "<|endoftext|>"):
+        if name in named:
+            return named[name]
+    raise SystemExit("no end-of-text token in tokenizer.json")
