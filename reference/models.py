@@ -15,6 +15,10 @@ MODELS = {
     "smollm2-135m-instruct": ("HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac"),
     "smollm2-360m-instruct": ("HuggingFaceTB/SmolLM2-360M-Instruct", "a10cc1512eabd3dde888204e902eca88bddb4951"),
     "smollm2-1.7b-instruct": ("HuggingFaceTB/SmolLM2-1.7B-Instruct", "31b70e2e869a7173562077fd711b654946d38674"),
+    # Llama 3.2 1B (L8) from the open mirror unsloth/Llama-3.2-1B, since meta-llama/Llama-3.2-1B is gated (Renan's
+    # choice, 2026-12-20). The weights are Meta's; the mirror's config.json differs from Meta's (`unsloth_fixed`,
+    # NOTES 2026-12-20). Checked 2026-11-11 and 2026-12-20
+    "llama3.2-1b": ("unsloth/Llama-3.2-1B", "9535bd9b1d1dea6acafbdc4813b728796aeb28da"),
 }
 
 # each base model's instruct checkpoint. SmolLM2-Instruct's chat template is in tokenizer_config.json at these
