@@ -2109,3 +2109,34 @@ so I measured it.
   `0x416b2bfcb6bd16cfa80f73aac34dd6c2`): the layer in arrays above, the same API and bits as 0.3.0.0. Checked from a
   folder outside the repository: `demo/hello.bend` with its three imports at `bend-ml-llama@0.3.1.0/` prints
   transformers' 128 tokens. The READMEs point at it.
+
+## 2026-12-20: v1.7.0
+
+- PR #22, CI green, merged as afc0f15, tag `v1.7.0`, GitHub release: the layer in arrays with `bend-ml-llama@0.3.1.0`,
+  running without Python, and the release watch's issue. The README and BENCHMARK keep their numbers until the idle
+  round.
+- **Band depth, after the arrays.** Busy machine (load up to 4), `depth_in` forced to 2, 3 and 4 (4, 8 and 16 bands)
+  at 4, 8 and 16 threads, 48 tokens, two runs: on the 135M every depth is within 26.8-28.6 ms at 4 threads and the
+  rule's own choice is within noise of the best at 8 and 16 (16 threads with 16 bands: 28.6 ms, 4 threads with 4:
+  27.7); on the 360M the rule's choice is the best at 16 threads (55-61 ms against 77-108 with fewer bands). The rule
+  stays; the gap between 4 and 16 threads is mostly gone with the lists.
+
+## 2026-12-20: the prompt's pass on arrays
+
+- **What.** `prompt.bend` read each product's band results back as one list per position (`vec`), and ran RMSNorm,
+  the residual sums, SwiGLU and RoPE on lists, writing each row back. Now each product's results are turned into a
+  row-major array once (`rows`), the residual sums and SwiGLU run over the whole array, RMSNorm and RoPE row by row by
+  offset with `block_gen`'s array loops, and attention reads each position's heads from the rows. Profile before
+  (one thread, 64-token prompt): `gemm_t8` 39%, `term_drop` (lists freed) 20%.
+- **Bits.** The same ids and logit bits over 16 tokens after a 64-token prompt.
+- **Time to the first token**, busy machine, the 135M, that prompt, three alternated runs (the program's own clock):
+  1.82 → 1.19 s on one thread, 1.24 → 0.61 s on 4, 1.30 → 0.58 s on 16.
+- **Checklist** (`docs/release.md` section 2) on this code: `make laws`, `make check` on the 135M, `make bits` on 16
+  threads and on one, `test_prompt.py`, `test_gen.py` on the 360M and the 1.7B, `test_chat_gen.py` and
+  `test_chat_turns.py` on the 135M-Instruct: 0 failures; `par_att`'s two joins in the emitted C.
+
+## 2026-12-20: bend-ml-llama 0.3.2.0 on BendHub
+
+- Published from `llama/` (`0xb92d36166eaa002a503e7dd4100c6188`): the prompt's pass on arrays, the same API and bits
+  as 0.3.1.0. `demo/hello.bend` on the published package, from a folder outside the repository: transformers' 128
+  tokens. `GPU=off make bench`: transformers' tokens.
