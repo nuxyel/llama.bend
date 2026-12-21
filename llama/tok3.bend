@@ -336,3 +336,90 @@ def decode(tb: T3, ids: List<&2, Nat>) -> String:
   match tb:
     case T3{enc, +dec}:
       K.decode_bytes(dec_bytes(dec, ids))
+
+# ---- Llama 3.2-Instruct's chat template ----
+# The template of tokenizer_config.json in unsloth/Llama-3.2-1B-Instruct (Meta's), without tools: <|begin_of_text|>,
+# a system turn of "Cutting Knowledge Date: December 2023\nToday Date: <date>\n\n" and the system message, then
+# every message as <|start_header_id|>role<|end_header_id|>\n\n, its content trimmed and <|eot_id|>, and
+# <|start_header_id|>assistant<|end_header_id|>\n\n to ask for the answer. `tokenizers` matches the special tokens
+# before the pre-tokenizer, so the text between two of them is encoded alone. The date is the caller's: transformers
+# writes the day it runs (strftime_now). Known limit: a special token written inside a message is encoded as text.
+
+# Python's str.isspace, which Jinja's trim strips (str.strip)
+def ws_cp(+c: U32) -> Bool:
+  Bool.or(Bool.or(Bool.or(K.in_range(c, 9, 13), K.in_range(c, 28, 32)), Bool.or(U32.is_eq(c, 133), U32.is_eq(c, 160))),
+    Bool.or(Bool.or(U32.is_eq(c, 5760), K.in_range(c, 8192, 8202)), Bool.or(Bool.or(K.in_range(c, 8232, 8233), U32.is_eq(c, 8239)), Bool.or(U32.is_eq(c, 8287), U32.is_eq(c, 12288)))))
+
+def head_ws(s: String) -> Bool:
+  match s:
+    case SNil{}:
+      False{}
+    case SCon{Chr{+c}, t}:
+      ws_cp(c)
+
+def ltrim(s: String, ws: Bool) -> String:
+  match s ws:
+    case SCon{c, +t} True{}:
+      ltrim(t, head_ws(t))
+    case _ _:
+      s
+
+def trim(+s: String) -> String:
+  String.reverse(ltrim(String.reverse(ltrim(s, head_ws(s))), head_ws(String.reverse(ltrim(s, head_ws(s))))))
+
+def enc_s(+m: Map<&2, Nat>, +s: String) -> List<&2, Nat>:
+  enc_pieces(m, pieces(K.utf8_of(String.to_list(s))))
+
+# <|start_header_id|>role<|end_header_id|>
+def header(+m: Map<&2, Nat>, +role: String) -> List<&2, Nat>:
+  128006n <> List.append(&2, Nat, enc_s(m, role), 128007n <> Nil{})
+
+# one message's turn
+def turn(+m: Map<&2, Nat>, +role: String, +content: String) -> List<&2, Nat>:
+  List.append(&2, Nat, header(m, role), List.append(&2, Nat, enc_s(m, "\n\n" ++ trim(content)), 128009n <> Nil{}))
+
+def turns(+m: Map<&2, Nat>, ms: List<&2, String>) -> List<&2, Nat>:
+  match ms:
+    case Con{+r, Con{+c, t}}:
+      List.append(&2, Nat, turn(m, r, c), turns(m, t))
+    case _:
+      Nil{}
+
+# the assistant's turn opened
+def ask(+m: Map<&2, Nat>, gen: Bool) -> List<&2, Nat>:
+  match gen:
+    case True{}:
+      List.append(&2, Nat, header(m, "assistant"), enc_s(m, "\n\n"))
+    case False{}:
+      Nil{}
+
+def system(+m: Map<&2, Nat>, +date: String, +sys: String) -> List<&2, Nat>:
+  128000n <> List.append(&2, Nat, header(m, "system"), List.append(&2, Nat, enc_s(m, "\n\nCutting Knowledge Date: December 2023\nToday Date: " ++ date ++ "\n\n" ++ sys), 128009n <> Nil{}))
+
+def chat_sys(is_sys: Bool, +m: Map<&2, Nat>, +date: String, ms: List<&2, String>, +gen: Bool) -> List<&2, Nat>:
+  match is_sys ms:
+    case True{} Con{r, Con{+c, t}}:
+      List.append(&2, Nat, system(m, date, trim(c)), List.append(&2, Nat, turns(m, t), ask(m, gen)))
+    case _ ms:
+      List.append(&2, Nat, system(m, date, ""), List.append(&2, Nat, turns(m, ms), ask(m, gen)))
+
+def first_is_system(ms: List<&2, String>) -> Bool:
+  match ms:
+    case Con{+r, t}:
+      String.eq(r, "system")
+    case Nil{}:
+      False{}
+
+# the ids of a conversation (ms: role, content, role, content, ...; a first "system" message is the system message);
+# gen: end with the assistant's turn opened
+def chat(tb: T3, +date: String, +ms: List<&2, String>, +gen: Bool) -> List<&2, Nat>:
+  match tb:
+    case T3{+enc, dec}:
+      chat_sys(first_is_system(ms), enc, date, ms, gen)
+
+# after an answer (without its <|eot_id|>): <|eot_id|>, the user's next turn and the assistant's turn opened, which
+# give chat's ids for the conversation one turn longer, as long as the answer's text encodes back to its ids
+def chat_next(tb: T3, +msg: String) -> List<&2, Nat>:
+  match tb:
+    case T3{+enc, dec}:
+      128009n <> List.append(&2, Nat, turn(enc, "user", msg), ask(enc, True{}))
