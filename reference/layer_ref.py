@@ -41,6 +41,9 @@ def capture(model, layer, embeds, case):
         lay.self_attn.o_proj.register_forward_hook(out_hook("a")),
         lay.post_attention_layernorm.register_forward_hook(out_hook("n2")),
         lay.mlp.register_forward_hook(out_hook("m")),
+        # the layer's own output: hidden_states[layer + 1] is the same for every layer but the last, which comes
+        # out of the model through the final norm (Llama 3.2 1B's layer 15 is its last)
+        lay.register_forward_hook(out_hook("y")),
     ]
     with torch.no_grad():
         hs = model.model(inputs_embeds=embeds, output_hidden_states=True).hidden_states
@@ -56,7 +59,6 @@ def capture(model, layer, embeds, case):
     got["qr"] = qr.transpose(1, 2).reshape(1, t, heads * hd)
     got["kr"] = kr.transpose(1, 2).reshape(1, t, kv * hd)
     got["in"] = hs[layer]
-    got["y"] = hs[layer + 1]
     for name, t in got.items():
         a = t.reshape(t.shape[-2], t.shape[-1]).float().numpy().astype("<f4")
         a.tofile(os.path.join(OUT, f"{case}_{name}.bin"))
