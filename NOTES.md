@@ -2140,3 +2140,74 @@ so I measured it.
 - Published from `llama/` (`0xb92d36166eaa002a503e7dd4100c6188`): the prompt's pass on arrays, the same API and bits
   as 0.3.1.0. `demo/hello.bend` on the published package, from a folder outside the repository: transformers' 128
   tokens. `GPU=off make bench`: transformers' tokens.
+
+## 2026-12-20: v1.7.1
+
+- PR #23, CI green, merged as 69ce078, tag `v1.7.1`, GitHub release: the prompt's pass on arrays with
+  `bend-ml-llama@0.3.2.0`.
+
+## 2026-12-20: L8, Llama 3.2 1B, first step: the model, token for token
+
+- **Weights.** From the open mirror `unsloth/Llama-3.2-1B` at `9535bd9b` (`meta-llama/Llama-3.2-1B` is gated; my
+  choice). `model.safetensors` 2,471,645,608 bytes, SHA256 `68a2e4be…6809a`; `tokenizer.json` `6b9e4e7f…537b`;
+  `config.json` `8f028e2c…78dd`, which carries the mirror's `unsloth_fixed` and a `pad_token_id` (128004). I could
+  not compare it with Meta's without a token. The tests below run transformers on this same config, so they check
+  Bend against it, not the config against Meta's.
+- **Config and laws.** `llama32_1b()`: 8 key/value heads of 4 query heads, heads of 64, feed-forward 8192, 16 layers,
+  vocabulary 128,256. `llama32_1b_sizes` (hidden 2048, 32 heads, keys of 512) and `layout_llama32_1b` (1,235,814,400
+  values, the checkpoint's count) check. The README's claim holds so far: the layers are SmolLM2's code, and only the
+  config changed, plus two things the config now carries:
+  - **RoPE's `llama3` scaling** (`RS`: `Plain{}` or `L3{factor, low, high, orig}`), transformers'
+    `_compute_llama3_parameters` in its F32 order, with 2π rounded to F32 as torch does. `inv_freq` is bit for bit the
+    model's buffer (0 of 32 differ).
+  - **The end-of-text id** (`Cfg.eos`): generation stopped at id 0, SmolLM2's `<|endoftext|>`, which on Llama 3 is
+    `!`. It stops at the config's id now (128001 for the 1B).
+  - `cfg.txt` gets the four scaling numbers and the id only when a model has them, so SmolLM2's files are unchanged.
+- **Tests.** The layer test on layers 0 and 15 and a 40-position case: every intermediate within tolerance (the
+  reference took layer 15's output from `hidden_states`, which for the last layer is after the final norm; it now
+  takes the layer's own output, the same as before for every other layer). The forward pass on the 11 prompts: logits
+  within 6.4e-6, the same argmax at every position. The 12 greedy generations of 32 tokens (`test_gen.py --ids`,
+  the prompt as `tokenizers`' ids): the same ids as transformers, chosen logits within 1.0e-6.
+- **Running it.** `GEN_IDS=1 gen data/llama3.2-1b "<ids>" n`: with `GEN_IDS=1`, `gen` reads empty tokenizer tables
+  when a model has none, so its `text:` line is empty. About 6 s for 32 tokens on 16 threads on a busy machine.
+- **Left.** The tokenizer (the plan's step 4: the cl100k-style splitter, `ignore_merges`, 280,147 merges of which
+  152,403 rebuild a token an earlier rule made, ids not in rule order), `<|begin_of_text|>` first, then the
+  BENCHMARK table on an idle machine.
+
+## 2026-12-20: L8, second step: Llama 3's tokenizer in Bend, and the 1B from text
+
+- **The finding that made it small.** Llama 3's 280,147 merges come in the order of the ids of the tokens they make
+  (0 of 280,146 steps go down; tiktoken's ranks), so the merge with the lowest rank among a word's adjacent pairs is
+  the pair whose bytes make the smallest id. Checked in Python first: the cl100k regex, a whole piece that is a token
+  taken as it is (`ignore_merges`), then "merge the adjacent pair with the smallest id", gave `tokenizers`' ids on
+  3,010 texts. So the Bend tokenizer needs the vocabulary alone, no merges table: `prep.py` writes `vocab3.txt` (each
+  id's bytes, 3.3 MB; it checks the order of the merges first).
+- **`llama/tok3.bend`.** The pre-tokenizer over `tok.bend`'s class tags, alternative by alternative in the regex's
+  order (contractions in either case, one non-letter then letters, numbers in threes, a space then others then
+  newlines, a whitespace run up to its last newline or but its last character); BPE over a Base `Map` from byte strings
+  to ids; decoding through a second `Map`. Plain Bend; `make laws` checks it with `--verdict`. Loading the vocabulary
+  and encoding three texts: 0.7 s.
+- **Gates** (`reference/test_tok3.py`): encoding equal to `tokenizers` on 834 texts (test_tok.py's 68, the README's
+  212 lines, 600 random ones over every class the regex tells apart: other scripts' letters and numbers, `ſ`, the
+  contractions in both cases, 0x1C-0x1F, `\r`, Unicode spaces, combining marks, emoji); decoding equal on 1,500 random
+  id sequences (special ids left out, broken UTF-8 as U+FFFD). All the same on the first run.
+- **The 1B from text.** `demo/gen` picks Llama 3's tokenizer when the model has `vocab3.txt` and puts
+  `<|begin_of_text|>` first, as `tokenizers` does by default. `gen_ref.py` now asks for the tokenizer's default
+  special tokens (nothing for SmolLM2, so its references are the same) and stops at the tokenizer's end-of-text token
+  (`models.end_of_text()`: 0 for SmolLM2 base and instruct, 128001 for Llama 3). It had stopped at id 0 for every
+  model, and an instruct config's `eos_token_id` names `<|im_end|>` instead, which a plain prompt does not stop at;
+  `prep.py` writes the same id into `cfg.txt`, so SmolLM2's files are unchanged. `test_gen.py` on the 1B: the twelve
+  prompts' ids, generated ids and text the same as `transformers`, chosen logits within 8.6e-7, the end-of-text stop
+  after "Copyright 2024. All rights reserved." included. `test_prompt.py` counts each model's ids with its own
+  tokenizer (the 1B has one more, `<|begin_of_text|>`) and skips the chat turn for a model without a template: the
+  1B's prompt in one pass has the bits of position by position on 1 and 16 threads.
+- **`make check-llama3`** runs the 1B's suite (tokenizer, layer, forward, generation, prompt). CI does not: 2.5 GB.
+- **Left of L8.** The chat template of the Instruct checkpoint (it writes the date into the system message), and the
+  BENCHMARK table on an idle machine.
+
+## 2026-12-21: bend-ml-llama 0.4.0.0 on BendHub
+
+- Published from `llama/` (`0x5bd8373978fd34d43ab46055500311ed`): Llama 3.2 1B's config and laws, `Cfg`'s two new
+  fields (`rs`, `eos`), and `tok3.bend`. A minor version: a program that builds a `Cfg` by hand changes. Checked from a
+  folder outside the repository: `demo/hello.bend` on the published package prints transformers' 128 tokens on the
+  135M, and `demo/tok3.bend` on it passes `test_tok3.py` (838 texts, 1,500 decodes).

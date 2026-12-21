@@ -7,9 +7,9 @@ export PATH := $(HOME)/.bend/bin:$(HOME)/.elan/bin:$(PATH)
 PY := reference/.venv/bin/python
 # the files of bend-ml-llama: the entry to publish (package.bend) and what it imports. load.bend (foreign code) and
 # gpu.bend (an unsafe primitive of Base) stay outside
-PKG := llama/main.bend llama/unicode.bend llama/tok.bend llama/prompt.bend llama/gen.bend llama/package.bend
+PKG := llama/main.bend llama/unicode.bend llama/tok.bend llama/tok3.bend llama/prompt.bend llama/gen.bend llama/package.bend
 
-.PHONY: setup setup-bend fetch prep prep-bend check-prep laws check bits bench bench-gpu media lint
+.PHONY: setup setup-bend fetch prep prep-bend check-prep laws check check-llama3 bits bench bench-gpu media lint
 
 setup:            ## install the pinned Bend and Lean if missing, create the Python venv
 	scripts/setup.sh
@@ -63,6 +63,24 @@ check: laws       ## the laws, prep (and prepared/ against it), the Bend tokeniz
 	bend .scratch/pkg/demo/hello.bend -o .scratch/hello
 	$(PY) reference/test_hello.py .scratch/hello
 	$(PY) scripts/rts_probe.py .scratch/gen $(DIR) "Once upon a time" 24
+
+check-llama3:     ## Llama 3.2 1B (MODEL=llama3.2-1b, `make prep` first: 2.5 GB down): its tokenizer against `tokenizers` (encode and decode), one layer, the forward and generation from text against transformers, the prompt in one pass against position by position
+	$(MAKE) --no-print-directory check-llama3-run MODEL=llama3.2-1b
+
+check-llama3-run:
+	mkdir -p .scratch
+	bend demo/tok3.bend -o .scratch/tok3
+	$(PY) reference/test_tok3.py .scratch/tok3
+	[ -f $(DIR)/test/inv_freq.bin ] || $(PY) reference/layer_ref.py
+	bend demo/layer_test.bend -o .scratch/layer_test
+	$(PY) reference/test_layer.py .scratch/layer_test
+	[ -f $(DIR)/test/fwd10_logits.bin ] || $(PY) reference/forward_ref.py
+	bend demo/forward.bend -o .scratch/forward
+	$(PY) reference/test_forward.py .scratch/forward
+	[ -f $(DIR)/test/gen.json ] || $(PY) reference/gen_ref.py
+	bend demo/gen.bend -o .scratch/gen
+	$(PY) reference/test_gen.py .scratch/gen
+	$(PY) reference/test_prompt.py .scratch/gen
 
 bits:             ## forward and gen give the same bits as the saved ones ($(DIR)/test/bits/; `bits.py save` writes them)
 	mkdir -p .scratch

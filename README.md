@@ -184,15 +184,19 @@ to the system.
 
 The other models are one variable away: `make prep check MODEL=smollm2-360m`, or `MODEL=smollm2-1.7b`, and each
 one's instruct checkpoint (`MODEL=smollm2-360m-instruct`).
+Llama 3.2 1B, read from the open mirror `unsloth/Llama-3.2-1B` (2.5 GB): `make prep check-llama3 MODEL=llama3.2-1b`
+runs its tokenizer (in Bend, against `tokenizers`), one layer, the forward pass and twelve generations against
+`transformers`; its config adds Llama 3's RoPE scaling and its own end-of-text id, the layers are the same code. No
+chat template and no benchmark for it yet.
 Every loader reads the downloaded `model.safetensors` itself, so `make prep` writes no copy of the weights;
 `make prep F32=1` also writes the F32 copies (`w/<name>.bin`, 6.4 GB for the 1.7B) that `bend-ml-llama@0.2.0.0`'s
 loader reads.
 `reference/models.py` pins each one to a revision. In your own Bend program:
 
 ```python
-import bend-ml-llama@0.3.2.0/main.bend as M   # config, layers, model, loader, laws
-import bend-ml-llama@0.3.2.0/tok.bend as K    # the tokenizer and the chat template
-import bend-ml-llama@0.3.2.0/gen.bend as G    # generation, and a conversation that keeps its caches
+import bend-ml-llama@0.4.0.0/main.bend as M   # config, layers, model, loader, laws
+import bend-ml-llama@0.4.0.0/tok.bend as K    # the tokenizer and the chat template
+import bend-ml-llama@0.4.0.0/gen.bend as G    # generation, and a conversation that keeps its caches
 ```
 
 `make bench` is a one-command benchmark for optimization loops: it builds the generator with the `bend` on your PATH,
@@ -239,7 +243,7 @@ Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) (pull reques
 
 | Path | What |
 |---|---|
-| [`llama/`](llama/) | the package `bend-ml-llama`: config, layers, model, loader and laws (`main.bend`), the tokenizer and chat template (`tok.bend`, `unicode.bend`), the prompt in one pass (`prompt.bend`), the generation loop (`gen.bend`) and the entry that publishes them together (`package.bend`), on BendHub as `bend-ml-llama@0.3.2.0`; beside them, the fast loader the demos use (`load.bend`) |
+| [`llama/`](llama/) | the package `bend-ml-llama`: config, layers, model, loader and laws (`main.bend`), the tokenizer and chat template (`tok.bend`, `unicode.bend`), the prompt in one pass (`prompt.bend`), the generation loop (`gen.bend`) and the entry that publishes them together (`package.bend`), on BendHub as `bend-ml-llama@0.4.0.0`; beside them, the fast loader the demos use (`load.bend`) |
 | [`llama/gpu.bend`](llama/gpu.bend) | generation with the products on the GPU (bend-ml-tensor-gpu), outside the package and its laws |
 | [`demo/`](demo/) | programs on the package: `gen.bend` (generation: greedy, sampled, a chat turn or a conversation), `gen_gpu.bend` (greedy on the GPU), `hello.bend` (the smallest one, on the package's files alone), and `tok.bend`, `forward.bend`, `layer_test.bend` and `sample_test.bend` (what the tests read) |
 | [`tests/`](tests/) | programs that must not compile |

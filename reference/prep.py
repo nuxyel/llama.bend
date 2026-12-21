@@ -22,7 +22,9 @@ Writes to data/<MODEL>/:
                  that have no token (0xC0, 0xC1, 0xF5-0xFF and six control bytes): `tokenizers` drops them
                  from a piece before the merges, and so does encode() below
   cfg.txt        the config the Bend package reads (bend-ml-llama's Cfg): kv g half f layers vocab, then the F32
-                 bits of rms_norm_eps and rope_theta, in decimal; cfg_line() checks the structure it assumes
+                 bits of rms_norm_eps and rope_theta, in decimal, and for Llama 3's RoPE scaling the bits of its
+                 factor, low and high frequency factors and original length, then the end-of-text id when it is not 0 (SmolLM2's
+                 is 0); cfg_line() checks the structure it assumes
   perm.txt       what the Bend tokenizer reads: the model id of byte b, 0 for the 21 bytes without a token (0 is
                  <|endoftext|>, never a byte's id; the Bend number parser does not read "-1"); merge k is 252 + k
 """
@@ -32,7 +34,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 import bpe_ref
 
-from models import REPO, REV, D, HF, W, config
+from models import REPO, REV, D, HF, W, config, end_of_text
 
 F32 = os.environ.get("F32", "0") != "0"  # also write w/<name>.bin (only bend-ml-llama 0.2.0.0's loader reads them)
 
@@ -109,11 +111,16 @@ def cfg_line(c):
     assert c["architectures"] == ["LlamaForCausalLM"] and c["hidden_act"] == "silu", "not a Llama with SwiGLU"
     assert heads % kv == 0 and hd % 2 == 0 and heads * hd == hidden, "heads, key/value heads and head size"
     assert not c.get("attention_bias") and not c.get("mlp_bias"), "biases are not supported"
-    assert c.get("rope_scaling") is None and not c.get("rope_interleaved", False), "only plain rotate-half RoPE"
+    rs = c.get("rope_scaling")
+    assert rs is None or rs.get("rope_type") == "llama3", "RoPE: plain, or Llama 3's scaling"
+    assert not c.get("rope_interleaved", False), "only rotate-half RoPE"
     assert c["tie_word_embeddings"], "the LM head must be the embedding"
     bits = lambda x: int(np.array([x], dtype="<f4").view("<u4")[0])
+    scaling = [] if rs is None else [bits(rs["factor"]), bits(rs["low_freq_factor"]), bits(rs["high_freq_factor"]),
+                                     bits(rs["original_max_position_embeddings"])]
     return " ".join(map(str, [kv, heads // kv, hd // 2, c["intermediate_size"], c["num_hidden_layers"],
-                              c["vocab_size"], bits(c["rms_norm_eps"]), bits(c["rope_theta"])])) + "\n"
+                              c["vocab_size"], bits(c["rms_norm_eps"]), bits(c["rope_theta"])] + scaling
+                             + ([end_of_text()] if end_of_text() else []))) + "\n"
 
 
 def download():
@@ -166,6 +173,25 @@ def tables():
                   bytes_without_id=nobyte,
                   offset=sum(1 for k in range(len(table)) if ids[256 + k] == 17 + 256 - len(nobyte) + k))
     return table, ids, report
+
+
+def vocab3():
+    """vocab3.txt, for a tokenizer with ignore_merges whose merges come in the order of the ids they make (Llama 3:
+    tiktoken's ranks; checked here): the count, then one line per id, "n b1 .. bn", its bytes. Bend's tokenizer
+    (llama/tok3.bend) needs no merges table: the adjacent pair whose bytes make the token with the smallest id merges
+    first, which is the same as the lowest merge rank (NOTES, 2026-12-20). None for any other tokenizer."""
+    tok = json.load(open(os.path.join(HF, "tokenizer.json")))
+    if not tok["model"].get("ignore_merges"):
+        return None
+    vocab = tok["model"]["vocab"]
+    merges = [m.split() if isinstance(m, str) else m for m in tok["model"]["merges"]]
+    made = [vocab[a + b] for a, b in merges]
+    assert all(made[i] <= made[i + 1] for i in range(len(made) - 1)), "merges not in the order of their ids"
+    assert sorted(vocab.values()) == list(range(len(vocab))), "ids not 0 .. n - 1"
+    u2b = {c: b for b, c in bytes_to_unicode().items()}
+    by_id = sorted(vocab.items(), key=lambda kv: kv[1])
+    lines = [str(len(by_id))] + [" ".join(map(str, [len(t)] + [u2b[ch] for ch in t])) for t, _ in by_id]
+    return "\n".join(lines) + "\n"
 
 
 def pretokenize(s):
@@ -266,6 +292,11 @@ def main():
     open(os.path.join(W, "st.txt"), "w").write(st_index(config()))
     open(os.path.join(D, "cfg.txt"), "w").write(cfg_line(config()))
     print("cfg.txt:", cfg_line(config()).strip())
+    v3 = vocab3()
+    if v3 is not None:
+        open(os.path.join(D, "vocab3.txt"), "w").write(v3)
+        print("vocab3.txt:", v3.split("\n", 1)[0], "ids")
+        return
     _, _, rep = tables()
     print("tables:", rep)
 

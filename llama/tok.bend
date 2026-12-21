@@ -706,6 +706,31 @@ def read_tables(merges: String, perm: String) -> IO(Maybe<&2, Tables>):
     +ns : List<&2, Nat> = nums(mb)
     return tables_of(ids_ok(ns, 0n), ns, pb)
 
+# a file's bytes, or none when it cannot be opened
+def rbo_open(r: Result<&1, &1, U32 & String, File>) -> IO(List<&2, U32>):
+  match r:
+    case Done{f}:
+      do IO<List<&2, U32>>:
+        m : File & Result<&1, &1, U32 & String, List<&2, U32>> <- File.read_bytes(f, 400000000)
+        rb_done(m)
+    case Fail{e}:
+      IO.pure(List<&2, U32>, Nil{})
+
+def read_bytes_or_nil(path: String) -> IO(List<&2, U32>):
+  do IO<List<&2, U32>>:
+    r : Result<&1, &1, U32 & String, File> <- File.open(path, "r")
+    rbo_open(r)
+
+# read_tables, with empty tables when the files are missing: for a program that takes ids and needs no tokenizer
+# (demo/gen.bend's GEN_IDS=1 on a model whose tokenizer this package does not have yet, Llama 3.2). Encoding gives
+# nothing with them, and decoding gives an empty text
+def read_tables_or_empty(merges: String, perm: String) -> IO(Maybe<&2, Tables>):
+  do IO<Maybe<&2, Tables>>:
+    mb : List<&2, U32> <- read_bytes_or_nil(merges)
+    pb : List<&2, U32> <- read_bytes_or_nil(perm)
+    +ns : List<&2, Nat> = nums(mb)
+    return tables_of(ids_ok(ns, 0n), ns, pb)
+
 def load.check(dir: String, mt: Maybe<&2, Tables>) -> IO(Tables):
   match mt:
     case Some{tb}:

@@ -15,6 +15,10 @@ MODELS = {
     "smollm2-135m-instruct": ("HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac"),
     "smollm2-360m-instruct": ("HuggingFaceTB/SmolLM2-360M-Instruct", "a10cc1512eabd3dde888204e902eca88bddb4951"),
     "smollm2-1.7b-instruct": ("HuggingFaceTB/SmolLM2-1.7B-Instruct", "31b70e2e869a7173562077fd711b654946d38674"),
+    # Llama 3.2 1B (L8) from the open mirror unsloth/Llama-3.2-1B, since meta-llama/Llama-3.2-1B is gated (Renan's
+    # choice, 2026-12-20). The weights are Meta's; the mirror's config.json differs from Meta's (`unsloth_fixed`,
+    # NOTES 2026-12-20). Checked 2026-11-11 and 2026-12-20
+    "llama3.2-1b": ("unsloth/Llama-3.2-1B", "9535bd9b1d1dea6acafbdc4813b728796aeb28da"),
 }
 
 # each base model's instruct checkpoint. SmolLM2-Instruct's chat template is in tokenizer_config.json at these
@@ -49,3 +53,15 @@ def sizes():
     heads = c["num_attention_heads"]
     hd = c.get("head_dim") or c["hidden_size"] // heads
     return c["hidden_size"], heads, c["num_key_value_heads"], hd, c["num_hidden_layers"], c["vocab_size"]
+
+
+def end_of_text():
+    """The id of the tokenizer's end-of-text token, which a plain prompt's generation stops after: <|endoftext|> for
+    SmolLM2, base and instruct (0), <|end_of_text|> for Llama 3 (128001). An instruct config's eos_token_id names its
+    turn's end instead (SmolLM2-Instruct's <|im_end|>, 2), which a plain prompt does not stop at."""
+    tok = json.load(open(os.path.join(HF, "tokenizer.json")))
+    named = {t["content"]: t["id"] for t in tok["added_tokens"]}
+    for name in ("<|end_of_text|>", "<|endoftext|>"):
+        if name in named:
+            return named[name]
+    raise SystemExit("no end-of-text token in tokenizer.json")

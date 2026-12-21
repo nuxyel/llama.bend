@@ -3,22 +3,25 @@
 Llama-architecture language models in Bend 2: RMSNorm, rotary position embeddings, grouped-query attention with a
 key/value cache, and SwiGLU. The sizes of a model come from a config (`Cfg`), and **every weight matrix has its
 shape in its type**, computed from that config, so a model of other sizes is the same code with another config:
-SmolLM2-135M, SmolLM2-360M and SmolLM2-1.7B (plain multi-head attention, another RoPE base) all run on it. The
+SmolLM2-135M, SmolLM2-360M and SmolLM2-1.7B (plain multi-head attention, another RoPE base) all run on it, and so
+does Llama 3.2 1B, whose config adds Llama 3's RoPE scaling and its own end-of-text id. The
 structure is proved by Bend's checker and again by its kernel proved in Lean. The numbers are tested against
-PyTorch: all three models give the same greedy tokens as `transformers` in the
+PyTorch: all four models give the same greedy tokens as `transformers` in the
 [llama.bend](https://github.com/nuxyel/llama.bend) repository.
 
 - Bend: **2.0.40** · License: MIT · Depends on `bend-ml-tensor-array@0.1.20.0`.
 - `bend llama/main.bend --verdict` → `ALL PROOFS CHECK` (no `@unsafe`, no `?TODO`, no axioms).
 
-On BendHub as `bend-ml-llama@0.3.2.0`; 0.3.1.0 runs generation's layer (`block_gen`) and the logits' product on arrays
-instead of lists, and 0.3.2.0 the prompt's pass (`prompt.bend`), with the same API and the same bits as 0.3.0.0. A local copy works the same way (`import ./llama/main.bend as M`, as the
+On BendHub as `bend-ml-llama@0.4.0.0`, which runs Llama 3.2 1B too: `Cfg` has two more fields (`rs`, Llama 3's RoPE
+scaling, and `eos`), so a program that builds a `Cfg` by hand changes, and `tok3.bend` is Llama 3's tokenizer.
+0.3.1.0 runs generation's layer (`block_gen`) and the logits' product on arrays instead of lists, and 0.3.2.0 the
+prompt's pass (`prompt.bend`), with the same API and the same bits as 0.3.0.0. A local copy works the same way (`import ./llama/main.bend as M`, as the
 programs in `demo/` do with `../llama/main.bend`).
 
 ```python
 import Base
 import bend-ml-tensor-array@0.1.20.0/main.bend as TA
-import bend-ml-llama@0.3.2.0/main.bend as M
+import bend-ml-llama@0.4.0.0/main.bend as M
 
 # one position: token tok at position t, with the caches of positions 0..t-1 (one per layer) and room for cap
 # positions; room is the proof that t < cap (M.step_room gives it to a loop that keeps t + steps left = cap)
@@ -35,9 +38,9 @@ def step(+c: M.Cfg, -cap: Nat, +t: Nat, m: M.Model<c>, cs: List<&1, M.KV<cap, t>
 | `groups_len`, `kv_heads`, `arrays_len` | The query heads form exactly `kv` groups, and an empty cache holds exactly `kv` arrays of keys and `kv` of values, one per key/value head. Attention walks the groups and the arrays together, so every group meets its key/value head; none is dropped, and none reads a missing head. |
 | `causal`, `read_len` | The cache has the type `KV<cap, t>`: the number of positions written is in its type, and a layer at position `t` takes `KV<cap, t>` and returns `KV<cap, t + 1>`. At position `t`, attention scores the query against exactly `t + 1` keys, positions `0..t`: one score per position written. The scores come from `bend-ml-tensor-array`'s `gemm` over the first `t + 1` rows of the keys' array; `read_len` counts the numbers read back from its output. |
 | `kv_room` | The cache is created for `cap` positions: each key/value head gets arrays of `2^d` slots, with `d` chosen by `bend-ml-tensor-array` so that `2^d` is at least `cap·head` (its law `cap_ok`). Writing position `t` fills `head` numbers from `t·head`. The law says that for every position below the capacity (`t < cap`) those numbers fall inside the slots: `(t + 1)·head <= 2^d`. So a push below the capacity never wraps around onto position 0. And a push needs that proof: `KV.push`, `block` and `forward` take a proof that `t < cap` (checked, then erased: it costs nothing when the program runs), so writing at `cap` or beyond does not compile. `step_room` and `step_inv` give the proof to a loop that counts its steps left. |
-| `layout_135m`, `layout_360m`, `layout_1_7b` | The shapes that the types give to the weights (the embedding, every layer's nine tensors and the final norm) add up to 134,515,008 numbers for SmolLM2-135M, 361,821,120 for SmolLM2-360M and 1,711,376,384 for SmolLM2-1.7B, the number of values in each checkpoint. The loader stops on any file whose size differs from the shape in its type, so together the files cover the checkpoint exactly. |
+| `layout_135m`, `layout_360m`, `layout_1_7b`, `layout_llama32_1b` | The shapes that the types give to the weights (the embedding, every layer's nine tensors and the final norm) add up to 134,515,008 numbers for SmolLM2-135M, 361,821,120 for SmolLM2-360M, 1,711,376,384 for SmolLM2-1.7B and 1,235,814,400 for Llama 3.2 1B, the number of values in each checkpoint. The loader stops on any file whose size differs from the shape in its type, so together the files cover the checkpoint exactly. |
 | `sample_below` | From logits with at least one value, the token `sample` draws is an id of those logits: its index is below their number, whatever the temperature, `k`, `p` and draw. The top-k pass only ever stores the index of the value it is reading, and the walk keeps "index + values left = length", so each stored index is below the length (`topk_below`, through `ins_below` and `take_below`: inserting and cutting the list keep that property). The draw then returns one of the stored candidates (`pick_below`), whatever top-p kept. The proof never looks at an `F32`: every comparison of logits is a `Bool` the lemmas take as given, so it holds for any outcome of them. |
-| `smollm2_135m_sizes`, `smollm2_360m_sizes`, `smollm2_1_7b_sizes` | The configs give the sizes of their `config.json`: SmolLM2-135M has 9 query heads of 64 numbers, a hidden size of 576 and keys 192 wide; SmolLM2-360M has 15 heads of 64, a hidden size of 960 and keys 320 wide; SmolLM2-1.7B has 32 heads of 64, a hidden size of 2048 and keys 2048 wide (one query head per key/value head). |
+| `smollm2_135m_sizes`, `smollm2_360m_sizes`, `smollm2_1_7b_sizes`, `llama32_1b_sizes` | The configs give the sizes of their `config.json`: SmolLM2-135M has 9 query heads of 64 numbers, a hidden size of 576 and keys 192 wide; SmolLM2-360M has 15 heads of 64, a hidden size of 960 and keys 320 wide; SmolLM2-1.7B has 32 heads of 64, a hidden size of 2048 and keys 2048 wide (one query head per key/value head); Llama 3.2 1B has 32 heads of 64, a hidden size of 2048 and keys 512 wide (8 key/value heads, each read by 4 query heads). |
 
 `add_zero`, `add_succ`, `add_one`, `add_assoc`, `div_block`, `div_blocks`, `div_rest`, `leb_trans` and `leb_mul` are the
 arithmetic lemmas that the proofs above use; `below`, `and_l`, `and_r`, `ins_below`, `take_below`, `topk_below` and
@@ -45,7 +48,7 @@ arithmetic lemmas that the proofs above use; `below`, `and_l`, `and_r`, `ins_bel
 
 What is **not** proved: the numbers. `F32` is not a real number. RMSNorm, RoPE, softmax and silu follow the order
 of operations of `transformers`' `modeling_llama.py`, and the tests check the results: logits within 8.3e-5 of
-PyTorch (relative to the largest logit, over 11 prompts and the three models), the same greedy tokens. RMSNorm sums
+PyTorch (relative to the largest logit, over 11 prompts and the four models), the same greedy tokens. RMSNorm sums
 its squares as a balanced tree, which keeps it within ~1e-7 of float64 next to the large activations of deep
 layers. The vectors between layers are lists whose length is not in their type. Sampling is tested against a Python
 twin that repeats it operation for operation (llama.bend's `reference/sample_ref.py`): the same ids and logit bits.
@@ -54,14 +57,17 @@ twin that repeats it operation for operation (llama.bend's `reference/sample_ref
 
 ```python
 type Cfg is Data:
-  Cfg{kv: Nat, g: Nat, half: Nat, f: Nat, layers: Nat, vocab: Nat, eps: F32, theta: F32}
+  Cfg{kv: Nat, g: Nat, half: Nat, f: Nat, layers: Nat, vocab: Nat, eps: F32, theta: F32, rs: RS, eos: Nat}
 ```
 
 `kv` key/value heads, `g` query heads per key/value head, heads of `2·half` numbers, MLP width `f`. From these
-fields: `Cfg.heads = kv·g`, `Cfg.dim = heads·2·half`, `Cfg.kvw = kv·2·half`. `smollm2_135m()`, `smollm2_360m()`
-and `smollm2_1_7b()` are given, and `read_cfg(dir)` reads `<dir>/cfg.txt`, written by llama.bend's
-`reference/prep.py`, which checks that the `config.json` describes a model this package runs: a Llama with
-SwiGLU, no biases, plain RoPE and a tied LM head.
+fields: `Cfg.heads = kv·g`, `Cfg.dim = heads·2·half`, `Cfg.kvw = kv·2·half`. `rs` is RoPE's frequencies: `Plain{}`,
+or `L3{factor, low, high, orig}`, Llama 3's scaling of them, in the F32 order of `transformers`'
+`_compute_llama3_parameters` (bit for bit the model's `inv_freq`). `eos` is the end-of-text id generation stops after
+(0 for SmolLM2, 128001 for Llama 3.2). `smollm2_135m()`, `smollm2_360m()`, `smollm2_1_7b()` and `llama32_1b()` are
+given, and `read_cfg(dir)` reads `<dir>/cfg.txt`, written by llama.bend's `reference/prep.py`, which checks that the
+`config.json` describes a model this package runs: a Llama with SwiGLU, no biases, rotate-half RoPE (plain or with
+Llama 3's scaling) and a tied LM head.
 
 ## API
 
@@ -95,6 +101,7 @@ Since 0.3.0.0 the package holds what a program needs to go from a prompt to toke
 | File | What |
 |---|---|
 | `tok.bend` | SmolLM2's tokenizer: the pre-tokenizer, the merges (through `bend-ml-bpe-tokenizer@0.1.3.0`), decoding, and SmolLM2-Instruct's chat template |
+| `tok3.bend` | Llama 3's tokenizer: its cl100k-style pre-tokenizer, byte-level BPE with `ignore_merges`, and decoding, from the vocabulary alone (`vocab3.txt`): Llama 3's merges come in the order of the ids they make, so the adjacent pair whose bytes make the smallest id merges first. `encode` gives no `<|begin_of_text|>`; the caller puts 128000 first, as `tokenizers` does by default. No chat template yet |
 | `unicode.bend` | the character classes `tok.bend` reads |
 | `prompt.bend` | the prompt in one pass: its positions through each layer together, each weight matrix read once for all of them, with the bits of the position-by-position path |
 | `gen.bend` | the generation loop over `main.bend`'s forward pass and `prompt.bend`'s: greedy or sampled, one token at a time or all at once; and a conversation that keeps its caches between the turns |
@@ -102,9 +109,9 @@ Since 0.3.0.0 the package holds what a program needs to go from a prompt to toke
 
 ```python
 import Base
-import bend-ml-llama@0.3.2.0/main.bend as M
-import bend-ml-llama@0.3.2.0/tok.bend as K
-import bend-ml-llama@0.3.2.0/gen.bend as G
+import bend-ml-llama@0.4.0.0/main.bend as M
+import bend-ml-llama@0.4.0.0/tok.bend as K
+import bend-ml-llama@0.4.0.0/gen.bend as G
 
 # n greedy tokens after a prompt, one id per line (dir: a model directory prepared by llama.bend's reference/prep.py)
 def run(+dir: String, prompt: String, n: Nat) -> IO(Unit):

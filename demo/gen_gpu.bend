@@ -31,7 +31,7 @@ def loop(fuel: Nat, +c: M.Cfg, +t0: Nat, -cap: Nat, +t: Nat, -inv: {Nat.add(t, f
         do IO<List<&2, Nat>>:
           t1 : Nat <- IO.now()
           IO.print("  id " ++ Nat.show(id) ++ "  logit " ++ U32.show(D.bits(M.AM.v(am))) ++ " " ++ F32.show(M.AM.v(am)) ++ "  t=" ++ D.tsec(t1, t0))
-          loop(p, c, t0, cap, 1n+t, M.step_inv(t, p, cap, inv), id, Nil{}, Gen.left_after(id, lp), id <> gen, m2, cs2))
+          loop(p, c, t0, cap, 1n+t, M.step_inv(t, p, cap, inv), id, Nil{}, Gen.left_after(M.Cfg.eos(c), id, lp), id <> gen, m2, cs2))
 
 def start2(+c: M.Cfg, model: G.Model<c>, tb: K.Tables, +ids: List<&2, Nat>, +n: Nat) -> IO(Unit):
   match ids:
