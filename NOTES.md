@@ -2216,3 +2216,26 @@ so I measured it.
 
 - PR #24, CI green, merged as d94ad05, tag `v1.8.0`, GitHub release: Llama 3.2 1B with its tokenizer in Bend,
   `bend-ml-llama@0.4.0.0`.
+
+## 2026-12-21: the idle run (v1.8.0 against v1.6.0 and the references, the Llama 3.2 1B, the first token)
+
+- An unattended round on an idle machine, 01:06 to 03:01 (load 0.02, mains power, `performance`): v1.6.0 (`871ed21`)
+  and v1.8.0 (`d94ad05`) in the same alternated rounds against transformers, llama.cpp and candle, plus the 1B and the
+  512-token runs with v1.8.0. Every system gave the same tokens, but for llama.cpp on the 360M over 512, as always.
+  [`BENCHMARK.md`](BENCHMARK.md), the README and its figures now have this run's numbers.
+- **The layer on arrays, per token.** 16 threads: 54.6 → 27.0 ms (135M), 102 → 48.2 (360M), 299 → 174 (1.7B), so the
+  busy-machine halving of 2026-12-20 holds on an idle one. One thread: 69.2 → 61.0 and 179 → 166, but **812 → 876 on
+  the 1.7B**, 8% slower, the ranges apart, the program's own clock agreeing (811 → 875), and its growth per position
+  0.10 → 0.19 ms over 128 tokens. Unexplained: the loss to look at first in L10's next step. The 1.7B is the only
+  SmolLM2 wider than 1024.
+- **Against llama.cpp**: 2.6 to 2.7 times slower on one thread for every model, 1.6 to 2.0 times on 16 (3.6 to 4.0
+  with v1.6.0). On 16 threads llama.bend now beats candle on the three SmolLM2 sizes and transformers on the 135M.
+- **The Llama 3.2 1B**: 626 / 117 ms per token (1 / 16 threads), against 228 / 71.3 for llama.cpp and 168 / 89.1 for
+  transformers; start-up 2.8 s and the lowest peak memory (5.0 GB; 7.4 and 8.9 GB).
+- **The first token** of the 77-token prompt, v1.6.0 → v1.8.0: 1.49 → 1.14 s, 3.85 → 3.24, 17.6 → 16.2 on one thread,
+  0.99 → 0.55, 2.05 → 1.27, 6.46 → 5.06 on 16, the same ids and logit bits. Raw rows in
+  [`bench/2026-12-21-first-token/`](bench/2026-12-21-first-token/).
+- v1.6.0's one-thread token is 8 to 9% faster this night than on 2026-11-12 (same generation code; llama.cpp moved by
+  1%). I did not find out why; the comparisons above are within the night.
+- The thread-count table, the conversation turns and the GPU numbers are still 2026-11-12's and v1.6.0's code; the
+  files say so.
