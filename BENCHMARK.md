@@ -78,8 +78,13 @@ on arrays, and since v1.7.1 so does the prompt's pass (both in [`NOTES.md`](NOTE
 | SmolLM2-1.7B, 128 tokens | 812 → 876 (+8%) | 299 → 174 (-42%) |
 
 Every pair of ranges is apart. On 16 threads the arrays take 42 to 53% off the token. On one thread they take 7 to
-12% off the two small models and make the 1.7B 8% slower, with its program's own clock agreeing (811 → 875 ms); I
-have not found why yet. The 1.7B is the only one of the three wider than 1024 (2048).
+12% off the two small models, and in these rounds the 1.7B came out 8% slower, with its program's own clock agreeing
+(811 → 875 ms). A second idle round right after (03:16 to 03:35, 32 tokens, 5 alternated rounds, under `perf stat`)
+did not repeat it: 831.6 against 840.9 ms, 1.1% apart with the ranges overlapping (820.7-854.5 and 828.8-864.0),
+the same cycles (136.3 and 136.8 G) and 1.3% fewer instructions for v1.8.0. On one thread the 1.7B spends 83 to 85%
+of its cycles in the products, so the arrays can only take off the 1.5% around them. I count the 8% as a measurement
+I could not repeat, not as a loss of the arrays. Raw rows of the second round:
+[`bench/2026-12-21-threads/`](bench/2026-12-21-threads/) (`ab.tsv`, `cache.tsv`).
 
 v1.6.0's one-thread numbers this night are 8 to 9% under its code's on 2026-11-12 (76.0 → 69.2 on the 135M, 869 → 812
 on the 1.7B) while llama.cpp moved by 1%, so the machine's state between the two nights is not the same; the
@@ -151,10 +156,28 @@ ids. A first turn has nothing to keep: it took 49 to 104 ms longer than the same
 that encoding. Every answer has the same tokens and logit bits both ways. I did not measure the other systems on a
 conversation. Raw rows: [`bench/2026-11-12-chat-turns/`](bench/2026-11-12-chat-turns/).
 
-## Other thread counts (2026-11-12, before the layer on arrays)
+## Other thread counts
 
-16 threads is not llama.bend's fastest count on the two small models. llama.bend alone, at `336819b`, in a second
-idle round the same night (04:13 to 04:33): ms per token by the program's own clock, medians of 5 alternated rounds (3
+16 threads is not llama.bend's fastest count on the two small models. v1.8.0 alone, in the second idle round of
+2026-12-21 (03:28 to 03:34): ms per token by the program's own clock, medians of 5 alternated rounds (3 for the 1.7B),
+and the cores the 135M's whole run used.
+
+| threads | 1 | 2 | 3 | 4 | 6 | 8 | 12 | 16 | 22 |
+|---|---|---|---|---|---|---|---|---|---|
+| SmolLM2-135M, 40 tokens | 63.4 | 34.2 | 30.0 | 24.0 | 24.1 | 24.5 | 23.6 | 26.1 | 28.9 |
+| SmolLM2-360M, 32 tokens | 172 | 86.5 | 71.3 | 53.8 | 53.5 | 51.5 | 45.3 | 47.3 | 52.7 |
+| SmolLM2-1.7B, 16 tokens | 836 | 389 | 318 | 231 | 185 | 184 | 153 | 150 | 149 |
+| cores used, 135M | 1.00 | 1.82 | 2.43 | 3.17 | 4.19 | 5.42 | 8.17 | 10.58 | 13.73 |
+
+Two threads now halve the one-thread token on every model. The 135M is flat from 4 to 12 threads and the 360M is
+fastest on 12; 16 threads cost them 11% and 4% more than their best, and all 22, what the runtime takes when nothing
+is asked (`+RTS --threads 8 -RTS` asks for 8), 22% and 16% more. The 1.7B gains up to 12 threads and is flat beyond.
+Raw rows: [`bench/2026-12-21-threads/threads.tsv`](bench/2026-12-21-threads/threads.tsv). I did not measure the other
+systems on these counts.
+
+### 2026-11-12, with each layer on lists
+
+llama.bend alone, at `336819b`, in a second idle round that night (04:13 to 04:33): ms per token by the program's own clock, medians of 5 alternated rounds (3
 for the 1.7B), and the cores the 135M's whole run used.
 
 | threads | 1 | 2 | 3 | 4 | 6 | 8 | 12 | 16 | 22 |
@@ -215,9 +238,9 @@ Wall time of a run that loads the model and generates one token, and peak reside
 
 | system | 135M | 360M | 1.7B | Llama 3.2 1B |
 |---|---|---|---|---|
-| llama.bend | 0.4 s, 713 MB | 1.0 s, 2,270 MB | 3.2 s, 6,911 MB | 2.8 s, 5,009 MB |
+| llama.bend | 0.4 s, 713 MB | 0.9 s, 2,270 MB | 3.2 s, 6,911 MB | 2.8 s, 5,009 MB |
 | transformers 5.19 (PyTorch 2.14.1) | 2.7 s, 1,135 MB | 2.7 s, 2,436 MB | 3.4 s, 10,158 MB | 3.6 s, 7,436 MB |
-| llama.cpp `23b0202` (F32 GGUF) | 0.2 s, 729 MB | 0.3 s, 1,736 MB | 0.7 s, 8,116 MB | 1.7 s, 8,891 MB |
+| llama.cpp `23b0202` (F32 GGUF) | 0.2 s, 729 MB | 0.3 s, 1,736 MB | 0.7 s, 8,116 MB | 1.6 s, 8,891 MB |
 | candle `c68b249` (F32) | 0.3 s, 790 MB | 0.6 s, 2,107 MB | 3.4 s, 9,844 MB | |
 
 llama.bend loads the weight matrices from `model.safetensors` with `bend-ml-binary-read`, straight into their arrays.

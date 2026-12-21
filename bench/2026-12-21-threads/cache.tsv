@@ -1,0 +1,53 @@
+# v160: v1.6.0 (871ed21, the layer on lists); v180: v1.8.0 (d94ad05, on arrays). 2026-12-21, 03:16 to 03:35, an idle machine (started after
+# five quiet minutes, load 0.00, mains power, the `performance` profile), Bend 2.0.40, "Once upon a time", alternated shuffled rounds.
+# ms_per_token: the program's own clock, from the first generated token to the last. One thread is pinned (taskset -c 3) and counted by
+# perf stat (user mode, the whole run); more threads are unpinned. ids_bits: sha256 of the ids and logit bits, 16 hex.
+model	round	variant	tokens	event	count
+1.7b	1	v160	32	cpu_core/L1-dcache-load-misses/u	637770099
+1.7b	1	v160	32	cpu_core/LLC-loads/u	99279068
+1.7b	1	v160	32	cpu_core/LLC-load-misses/u	69759838
+1.7b	1	v160	32	cpu_core/dTLB-load-misses/u	2406240
+1.7b	1	v160	32	cpu_core/instructions/u	577285827531
+1.7b	1	v160	32	cpu_core/cycles/u	135386123418
+1.7b	1	v180	32	cpu_core/L1-dcache-load-misses/u	435010427
+1.7b	1	v180	32	cpu_core/LLC-loads/u	76141500
+1.7b	1	v180	32	cpu_core/LLC-load-misses/u	71895694
+1.7b	1	v180	32	cpu_core/dTLB-load-misses/u	459473
+1.7b	1	v180	32	cpu_core/instructions/u	569794725358
+1.7b	1	v180	32	cpu_core/cycles/u	135732641479
+1.7b	2	v180	32	cpu_core/L1-dcache-load-misses/u	458834577
+1.7b	2	v180	32	cpu_core/LLC-loads/u	78973950
+1.7b	2	v180	32	cpu_core/LLC-load-misses/u	74606275
+1.7b	2	v180	32	cpu_core/dTLB-load-misses/u	467080
+1.7b	2	v180	32	cpu_core/instructions/u	569794722758
+1.7b	2	v180	32	cpu_core/cycles/u	140340568242
+1.7b	2	v160	32	cpu_core/L1-dcache-load-misses/u	674237375
+1.7b	2	v160	32	cpu_core/LLC-loads/u	103053127
+1.7b	2	v160	32	cpu_core/LLC-load-misses/u	73392790
+1.7b	2	v160	32	cpu_core/dTLB-load-misses/u	493745
+1.7b	2	v160	32	cpu_core/instructions/u	577285825872
+1.7b	2	v160	32	cpu_core/cycles/u	137240641762
+360m	1	v160	32	cpu_core/L1-dcache-load-misses/u	144949837
+360m	1	v160	32	cpu_core/LLC-loads/u	18402466
+360m	1	v160	32	cpu_core/LLC-load-misses/u	9471951
+360m	1	v160	32	cpu_core/dTLB-load-misses/u	14794
+360m	1	v160	32	cpu_core/instructions/u	126074445128
+360m	1	v160	32	cpu_core/cycles/u	28758379318
+360m	1	v180	32	cpu_core/L1-dcache-load-misses/u	61599591
+360m	1	v180	32	cpu_core/LLC-loads/u	10830710
+360m	1	v180	32	cpu_core/LLC-load-misses/u	8904720
+360m	1	v180	32	cpu_core/dTLB-load-misses/u	5946
+360m	1	v180	32	cpu_core/instructions/u	122376602128
+360m	1	v180	32	cpu_core/cycles/u	26256333465
+360m	2	v160	32	cpu_core/L1-dcache-load-misses/u	144732004
+360m	2	v160	32	cpu_core/LLC-loads/u	18311736
+360m	2	v160	32	cpu_core/LLC-load-misses/u	9366460
+360m	2	v160	32	cpu_core/dTLB-load-misses/u	16915
+360m	2	v160	32	cpu_core/instructions/u	126074447639
+360m	2	v160	32	cpu_core/cycles/u	28481848323
+360m	2	v180	32	cpu_core/L1-dcache-load-misses/u	62071147
+360m	2	v180	32	cpu_core/LLC-loads/u	11290529
+360m	2	v180	32	cpu_core/LLC-load-misses/u	9357767
+360m	2	v180	32	cpu_core/dTLB-load-misses/u	6806
+360m	2	v180	32	cpu_core/instructions/u	122376605755
+360m	2	v180	32	cpu_core/cycles/u	26783145727
