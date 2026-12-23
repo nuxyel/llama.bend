@@ -169,13 +169,13 @@ def show_pick(pk: G.Pick) -> IO(Unit):
 # llama/tok3.bend), chosen by which files reference/prep.py wrote
 type TK is Data:
   Smol{tb: K.Tables}
-  Ll3{t: T.T3}
+  Ll3{t: T.T3, date: String}
 
 def tk_decode(tk: TK, ids: List<&2, Nat>) -> String:
   match tk:
     case Smol{tb}:
       K.decode(tb, ids)
-    case Ll3{t}:
+    case Ll3{t, date}:
       T.decode(t, ids)
 
 def start2(+c: M.Cfg, model: M.Model<c>, +o: Opts, tb: TK, +ids: List<&2, Nat>, +n: Nat) -> IO(Unit):
@@ -195,16 +195,16 @@ def tk_encode(tk: TK, text: String) -> List<&2, Nat>:
   match tk:
     case Smol{tb}:
       K.encode(tb, text)
-    case Ll3{t}:
+    case Ll3{t, date}:
       128000n <> T.encode(t, text)
 
-# SmolLM2-Instruct's chat template; Llama 3.2 has none here yet, so a chat on it has no ids ("empty prompt")
+# the chat template: SmolLM2-Instruct's, or Llama 3.2-Instruct's with the date of its system message
 def tk_chat(tk: TK, ms: List<&2, String>, gen: Bool) -> List<&2, Nat>:
   match tk:
     case Smol{tb}:
       K.chat(tb, ms, gen)
-    case Ll3{t}:
-      Nil{}
+    case Ll3{t, +date}:
+      T.chat(t, date, ms, gen)
 
 # the prompt's ids: its text, or in chat mode one user turn in SmolLM2-Instruct's template; with ids set (GEN_IDS=1)
 # the numbers written in it, as they are
@@ -347,8 +347,8 @@ def tk_chat_next(tk: TK, msg: String) -> List<&2, Nat>:
   match tk:
     case Smol{tb}:
       K.chat_next(tb, msg)
-    case Ll3{t}:
-      Nil{}
+    case Ll3{t, date}:
+      T.chat_next(t, msg)
 
 # the ids of a turn: the first one opens the conversation in the chat template; the others continue it after an
 # answer
@@ -492,18 +492,27 @@ def smol_io(ids: Bool, +dir: String) -> IO(Maybe<&2, TK>):
         mt : Maybe<&2, K.Tables> <- K.read_tables(dir ++ "/merges_num.txt", dir ++ "/perm.txt")
         return smol_of(mt)
 
-def tk_pick(v3: List<&2, U32>, ids: Bool, +dir: String) -> IO(Maybe<&2, TK>):
+def tk_pick(v3: List<&2, U32>, ids: Bool, +dir: String, +date: String) -> IO(Maybe<&2, TK>):
   match v3:
     case Nil{}:
       smol_io(ids, dir)
     case Con{b, t}:
-      IO.pure(Maybe<&2, TK>, Some{Ll3{T.tables(K.nums(Con{b, t}))}})
+      IO.pure(Maybe<&2, TK>, Some{Ll3{T.tables(K.nums(Con{b, t})), date}})
+
+# the date Llama 3.2-Instruct's template writes: GEN_DATE, or the template's own when it has no clock (this program
+# has no calendar clock: IO.now is a monotonic one). transformers writes the day it runs
+def date_env(r: Result<&1, &1, U32 & String, String>) -> String:
+  match r:
+    case Done{v}:
+      v
+    case Fail{e}:
+      "26 Jul 2024"
 
 # the tokenizer of the model in dir: Llama 3's if it has vocab3.txt, else SmolLM2's
-def tables_io(ids: Bool, +dir: String) -> IO(Maybe<&2, TK>):
+def tables_io(ids: Bool, +dir: String, +date: String) -> IO(Maybe<&2, TK>):
   do IO<Maybe<&2, TK>>:
     v3 : List<&2, U32> <- K.read_bytes_or_nil(dir ++ "/vocab3.txt")
-    tk_pick(v3, ids, dir)
+    tk_pick(v3, ids, dir, date)
 
 def run1(+dir: String, +chat: Bool, prompt: String, mn: Maybe<&2, Nat>, mp: Maybe<&2, G.Pick>) -> IO(Unit):
   match mn mp:
@@ -514,8 +523,9 @@ def run1(+dir: String, +chat: Bool, prompt: String, mn: Maybe<&2, Nat>, mp: Mayb
         i : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_IDS")
         t : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_TRACE")
         x : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_CTX")
+        dt : Result<&1, &1, U32 & String, String> <- IO.get_env("GEN_DATE")
         +ids : Bool = cands_env(i)
-        mt : Maybe<&2, TK> <- tables_io(ids, dir)
+        mt : Maybe<&2, TK> <- tables_io(ids, dir, date_env(dt))
         run2(mt, dir, Opts{pk, chat, cands_env(r), cands_env(q), ids, cands_env(t), ctx_env(x)}, prompt, n)
     case _ _:
       usage()

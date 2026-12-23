@@ -12,8 +12,9 @@ PyTorch: all four models give the same greedy tokens as `transformers` in the
 - Bend: **2.0.40** · License: MIT · Depends on `bend-ml-tensor-array@0.1.20.0`.
 - `bend llama/main.bend --verdict` → `ALL PROOFS CHECK` (no `@unsafe`, no `?TODO`, no axioms).
 
-On BendHub as `bend-ml-llama@0.4.0.0`, which runs Llama 3.2 1B too: `Cfg` has two more fields (`rs`, Llama 3's RoPE
+On BendHub as `bend-ml-llama@0.4.1.0`. 0.4.0.0 runs Llama 3.2 1B too: `Cfg` has two more fields (`rs`, Llama 3's RoPE
 scaling, and `eos`), so a program that builds a `Cfg` by hand changes, and `tok3.bend` is Llama 3's tokenizer.
+0.4.1.0 adds Llama 3.2-Instruct's chat template (`tok3.bend`) and its end of a turn (`turn_end` in `gen.bend`).
 0.3.1.0 runs generation's layer (`block_gen`) and the logits' product on arrays instead of lists, and 0.3.2.0 the
 prompt's pass (`prompt.bend`), with the same API and the same bits as 0.3.0.0. A local copy works the same way (`import ./llama/main.bend as M`, as the
 programs in `demo/` do with `../llama/main.bend`).
@@ -21,7 +22,7 @@ programs in `demo/` do with `../llama/main.bend`).
 ```python
 import Base
 import bend-ml-tensor-array@0.1.20.0/main.bend as TA
-import bend-ml-llama@0.4.0.0/main.bend as M
+import bend-ml-llama@0.4.1.0/main.bend as M
 
 # one position: token tok at position t, with the caches of positions 0..t-1 (one per layer) and room for cap
 # positions; room is the proof that t < cap (M.step_room gives it to a loop that keeps t + steps left = cap)
@@ -101,7 +102,7 @@ Since 0.3.0.0 the package holds what a program needs to go from a prompt to toke
 | File | What |
 |---|---|
 | `tok.bend` | SmolLM2's tokenizer: the pre-tokenizer, the merges (through `bend-ml-bpe-tokenizer@0.1.3.0`), decoding, and SmolLM2-Instruct's chat template |
-| `tok3.bend` | Llama 3's tokenizer: its cl100k-style pre-tokenizer, byte-level BPE with `ignore_merges`, and decoding, from the vocabulary alone (`vocab3.txt`): Llama 3's merges come in the order of the ids they make, so the adjacent pair whose bytes make the smallest id merges first. `encode` gives no `<|begin_of_text|>`; the caller puts 128000 first, as `tokenizers` does by default. No chat template yet |
+| `tok3.bend` | Llama 3's tokenizer: its cl100k-style pre-tokenizer, byte-level BPE with `ignore_merges`, and decoding, from the vocabulary alone (`vocab3.txt`): Llama 3's merges come in the order of the ids they make, so the adjacent pair whose bytes make the smallest id merges first. `encode` gives no `<|begin_of_text|>`; the caller puts 128000 first, as `tokenizers` does by default. And Llama 3.2-Instruct's chat template without tools (`chat(tb, date, ms, gen)`, `chat_next(tb, msg)`): a system turn with "Today Date: " and the caller's date, each message trimmed between its header and `<|eot_id|>` |
 | `unicode.bend` | the character classes `tok.bend` reads |
 | `prompt.bend` | the prompt in one pass: its positions through each layer together, each weight matrix read once for all of them, with the bits of the position-by-position path |
 | `gen.bend` | the generation loop over `main.bend`'s forward pass and `prompt.bend`'s: greedy or sampled, one token at a time or all at once; and a conversation that keeps its caches between the turns |
@@ -109,9 +110,9 @@ Since 0.3.0.0 the package holds what a program needs to go from a prompt to toke
 
 ```python
 import Base
-import bend-ml-llama@0.4.0.0/main.bend as M
-import bend-ml-llama@0.4.0.0/tok.bend as K
-import bend-ml-llama@0.4.0.0/gen.bend as G
+import bend-ml-llama@0.4.1.0/main.bend as M
+import bend-ml-llama@0.4.1.0/tok.bend as K
+import bend-ml-llama@0.4.1.0/gen.bend as G
 
 # n greedy tokens after a prompt, one id per line (dir: a model directory prepared by llama.bend's reference/prep.py)
 def run(+dir: String, prompt: String, n: Nat) -> IO(Unit):
@@ -150,7 +151,7 @@ llama.bend's `demo/hello.bend` is this program with a command line, and `make ch
 | `tokens(c, m, pk, chat, ids, n) -> Toks<c>` | the same loop one token at a time. `Tok{am, cs, m, rest}` is a new token, the candidates of a draw, the model, and the rest of the generation, which runs when it is given the model back (`rest(m)`); `End{m}` is the end. A program that shows each token as it comes walks this value, as llama.bend's `demo/gen.bend` does A prompt of two ids or more runs in one pass (`prompt.bend`) |
 | `tokens.seq(c, m, pk, chat, ids, n) -> Toks<c>` | `tokens` with the prompt position by position (`main.bend`'s `forward_pre`), the path `tokens` itself takes for a prompt of one id; the same tokens and logit bits |
 | `take(n, c, s) -> Gen<c>` | the first `n` tokens of a `Toks`, with no forward pass after the `n`-th |
-| `left_after`, `left_chat` | the stop rule: the tokens left to generate after a token |
+| `left_after`, `left_chat`, `turn_end` | the stop rule: the tokens left to generate after a token; in a chat a turn also ends at `<|im_end|>` (SmolLM2) or at `<|eot_id|>` and `<|eom_id|>` (Llama 3) |
 | `Chat<c, cap>`, `Chat.start(c, cap)` | a conversation between two answers: the caches of the positions it has run (one per layer, with room for `cap`), and the last answer's last token when it has not gone through the model yet. `Chat.start` has no turn and empty caches |
 | `turn(c, pk, cap, chat, m, ids, n) -> Turn<c, cap>` | the conversation's next answer, `n` tokens at most, one at a time. `ids` continue the conversation: `tok.bend`'s `chat` for the first turn, `chat_next` after an answer. They go through each layer in one pass (`prompt.bend`) on top of the caches, so a turn never runs the conversation before it again; then each new token runs at its position, until `<|im_end|>` (id 2), the end-of-text token (id 0), the count, or the end of the room. A `Draw` counts its draws from the answer's first token, so an answer is the tokens that `tokens` gives for the whole conversation up to it |
 | `Turn`: `Said{am, cs, m, rest}`, `Over{why, m, room, chat}` | an answer as `Toks` hands tokens over: `Said` is a new token and the rest of the answer (`rest(m)`); `Over` is its end, with the positions the caches still have room for and the conversation for the next turn |

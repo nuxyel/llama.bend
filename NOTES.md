@@ -2211,3 +2211,93 @@ so I measured it.
   fields (`rs`, `eos`), and `tok3.bend`. A minor version: a program that builds a `Cfg` by hand changes. Checked from a
   folder outside the repository: `demo/hello.bend` on the published package prints transformers' 128 tokens on the
   135M, and `demo/tok3.bend` on it passes `test_tok3.py` (838 texts, 1,500 decodes).
+
+## 2026-12-21: v1.8.0
+
+- PR #24, CI green, merged as d94ad05, tag `v1.8.0`, GitHub release: Llama 3.2 1B with its tokenizer in Bend,
+  `bend-ml-llama@0.4.0.0`.
+
+## 2026-12-21: the idle run (v1.8.0 against v1.6.0 and the references, the Llama 3.2 1B, the first token)
+
+- An unattended round on an idle machine, 01:06 to 03:01 (load 0.02, mains power, `performance`): v1.6.0 (`871ed21`)
+  and v1.8.0 (`d94ad05`) in the same alternated rounds against transformers, llama.cpp and candle, plus the 1B and the
+  512-token runs with v1.8.0. Every system gave the same tokens, but for llama.cpp on the 360M over 512, as always.
+  [`BENCHMARK.md`](BENCHMARK.md), the README and its figures now have this run's numbers.
+- **The layer on arrays, per token.** 16 threads: 54.6 → 27.0 ms (135M), 102 → 48.2 (360M), 299 → 174 (1.7B), so the
+  busy-machine halving of 2026-12-20 holds on an idle one. One thread: 69.2 → 61.0 and 179 → 166, but **812 → 876 on
+  the 1.7B**, 8% slower, the ranges apart, the program's own clock agreeing (811 → 875), and its growth per position
+  0.10 → 0.19 ms over 128 tokens. Unexplained: the loss to look at first in L10's next step. The 1.7B is the only
+  SmolLM2 wider than 1024.
+- **Against llama.cpp**: 2.6 to 2.7 times slower on one thread for every model, 1.6 to 2.0 times on 16 (3.6 to 4.0
+  with v1.6.0). On 16 threads llama.bend now beats candle on the three SmolLM2 sizes and transformers on the 135M.
+- **The Llama 3.2 1B**: 626 / 117 ms per token (1 / 16 threads), against 228 / 71.3 for llama.cpp and 168 / 89.1 for
+  transformers; start-up 2.8 s and the lowest peak memory (5.0 GB; 7.4 and 8.9 GB).
+- **The first token** of the 77-token prompt, v1.6.0 → v1.8.0: 1.49 → 1.14 s, 3.85 → 3.24, 17.6 → 16.2 on one thread,
+  0.99 → 0.55, 2.05 → 1.27, 6.46 → 5.06 on 16, the same ids and logit bits. Raw rows in
+  [`bench/2026-12-21-first-token/`](bench/2026-12-21-first-token/).
+- v1.6.0's one-thread token is 8 to 9% faster this night than on 2026-11-12 (same generation code; llama.cpp moved by
+  1%). I did not find out why; the comparisons above are within the night.
+- The thread-count table, the conversation turns and the GPU numbers are still 2026-11-12's and v1.6.0's code; the
+  files say so.
+
+## 2026-12-21: a second idle round: the 1.7B's one-thread gap, and v1.8.0 by thread count
+
+- Right after the first round (03:16 to 03:35, load 0.00), v1.6.0 against v1.8.0 on one thread under `perf stat`, 32
+  tokens, 5 alternated rounds: the 1.7B 831.6 against 840.9 ms (ranges overlapping), 136.3 and 136.8 G cycles, 577.3
+  and 569.8 G instructions; the 360M 174.2 against 164.5 (apart). **The 8% of the first round does not repeat**, so
+  BENCHMARK and the README no longer call it a loss. Cache counters: v1.8.0 has a third fewer L1 data misses on the
+  1.7B and less than half on the 360M, the same LLC misses. A profile of the 1.7B on one thread: `gemm` 83% (v1.6.0)
+  and 85% (v1.8.0); the layer's list functions, about 1.5%, are gone. On one thread the 1.7B is the products.
+- **v1.8.0 by thread count** (1 to 22, own clock): two threads halve the one-thread token on every model (0.47 to
+  0.54 of it; 0.52 to 0.68 with the lists); the 135M is flat from 4 to 12 threads (23.6 to 24.5 ms), the 360M fastest
+  on 12 (45.3), the 1.7B flat from 12 (149 to 153). 16 threads cost the small models 11% and 4% over their best, 22
+  threads 22% and 16%. The band rule of `336819b` was chosen on lists; with arrays its counts are no longer the
+  turning points (the 135M was best on 8, now anywhere from 4 to 12).
+- Raw rows: [`bench/2026-12-21-threads/`](bench/2026-12-21-threads/).
+
+## 2026-12-21: L10's probe again, on v1.8.0 and an idle machine
+
+- The probe of 2026-12-20 (throwaway builds where the products return constants, the end-of-text stop off) on
+  v1.8.0, in a third idle round that night (03:43 to 03:51). ms a token, own clock, medians:
+
+  | model, threads | v1.8.0 | layers' products out | every product out |
+  |---|---:|---:|---:|
+  | 135M, 1 / 4 / 16 | 62.3 / 24.4 / 27.6 | 15.7 / 8.9 / 10.3 | 4.0 / 5.2 / 7.5 |
+  | 360M, 1 / 4 / 16 | 169 / 55.9 / 50.0 | 28.9 / 13.2 / 15.1 | 7.4 / 7.2 / 10.6 |
+  | 1.7B, 1 / 4 / 16 | 856 / 239 / 155 | 70.5 / 27.9 / 27.1 | 19.8 / 14.8 / 19.4 |
+
+- **Reading.** Outside the products the 135M now spends 4.0, 5.2 and 7.5 ms (10.3, 14.1 and 18.6 on v1.6.0, busy):
+  L10 took most of what it aimed at, and that part is 2% to 27% of a token now. What is left is the products, and on
+  the small models they stop scaling: the 135M's layers' products take 46.6 ms on one thread, 15.5 on 4 and 17.3 on
+  16; the 360M's 140, 42.7 and 35.0; the 1.7B's 785, 211 and 128. The head is 19% of the 135M's one-thread token.
+- **Next.** The products' parallel split on the small models (seven products a layer, each its own fork tree over
+  bands), not the code around them. Raw rows: [`bench/2026-12-21-probe/`](bench/2026-12-21-probe/).
+
+## 2026-12-21: L8, third step: Llama 3.2 1B Instruct and its chat template in Bend
+
+- **The checkpoint.** `unsloth/Llama-3.2-1B-Instruct` at `5a8abab`, the mirror of the base model; the same
+  `tokenizer.json`. `make prep MODEL=llama3.2-1b-instruct` writes its `cfg.txt` (end of text 128001) and `vocab3.txt`.
+- **The template** (`llama/tok3.bend`, `chat` and `chat_next`), Meta's without tools: `<|begin_of_text|>`, a system
+  turn with "Cutting Knowledge Date: December 2023" and "Today Date: <date>", every message trimmed as Python's
+  `strip` does, between its header and `<|eot_id|>`, and the assistant's header to ask for the answer. The text
+  between two special tokens is encoded alone, as `tokenizers` splits on them first. transformers writes the day it
+  runs; the tests fix the date (`CHAT_DATE` in `reference/models.py`, `GEN_DATE` in `demo/gen.bend`, both 26 Jul
+  2024, the template's own default without a clock). A special token typed inside a message is encoded as text.
+- **The stop.** A chat answer ends at `<|eot_id|>` (128009) or `<|eom_id|>` (128008), as the checkpoint's
+  `generation_config.json`; SmolLM2's chats still end at `<|im_end|>` (`turn_end` in `llama/gen.bend`).
+- **Result.** `make check-llama3-chat`: the twelve chat prompts give transformers' ids and text (chosen logits within
+  1.1e-6), and the three conversations of three turns, their caches kept, give the ids and logit bits of each turn
+  run again as one prompt, sampled too. `make check` on the 135M, the 135M-Instruct's chat tests and
+  `make check-llama3` pass unchanged.
+- **Left of L8.** Nothing but a release: the BENCHMARK has the 1B since this morning's idle run.
+
+## 2026-12-22: bend-ml-llama 0.4.1.0 on BendHub
+
+- Release checks on devel: `make laws` (every file `ALL PROOFS CHECK`, the bad programs rejected), `make check` on
+  the 135M, `make bits` on 16 threads and on one (every output identical), the 360M's twelve generations,
+  `make check-llama3`, `make check-llama3-chat` and the 135M-Instruct's chat tests: 0 failures.
+- Published from `llama/` (`0x28d4b52339c956db4dde62d14b4c6fab`; the first try timed out uploading and published
+  nothing): Llama 3.2-Instruct's chat template and `turn_end`, functions added, nothing changed, so a minor of the
+  fourth number. Checked from a folder outside the repository: `demo/hello.bend` on the published package prints
+  transformers' 128 tokens on the 135M, and the published `tok3.bend`'s `chat` gives `apply_chat_template`'s ids for
+  two conversations (one with a system message, one with three turns, trimmed content and non-ASCII text).

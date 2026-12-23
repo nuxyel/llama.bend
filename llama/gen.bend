@@ -63,11 +63,16 @@ def choose(pk: Pick, lg: List<&2, F32>, +j: Nat) -> Chosen:
 def left_after(+eos: Nat, +id: Nat, +left: Nat) -> Nat:
   Bool.pick(Nat, Nat.is_eq(id, eos), 0n, left)
 
-# the same in a chat, where nothing more is generated after <|im_end|> (id 2) either
+# whether id ends a turn of the chat template: <|im_end|> (2) for SmolLM2 (end of text 0); <|eot_id|> (128009) or
+# <|eom_id|> (128008) for Llama 3 (end of text 128001), the stops of its generation_config.json
+def turn_end(+eos: Nat, +id: Nat) -> Bool:
+  Bool.pick(Bool, Nat.is_eq(eos, 0n), Nat.is_eq(id, 2n), Bool.or(Nat.is_eq(id, 128009n), Nat.is_eq(id, 128008n)))
+
+# the same in a chat, where nothing more is generated after a turn's end either
 def left_chat(chat: Bool, +eos: Nat, +id: Nat, +left: Nat) -> Nat:
   match chat:
     case True{}:
-      Bool.pick(Nat, Nat.is_eq(id, 2n), 0n, left_after(eos, id, left))
+      Bool.pick(Nat, turn_end(eos, id), 0n, left_after(eos, id, left))
     case False{}:
       left_after(eos, id, left)
 
@@ -263,7 +268,7 @@ type Turn<-c: M.Cfg, -cap: Nat> is Type:
   Over{why: Why, m: M.Model<c>, room: Nat, chat: Chat<c, cap>}
 
 def is_stop(+eos: Nat, +id: Nat) -> Bool:
-  Bool.or(Nat.is_eq(id, eos), Nat.is_eq(id, 2n))
+  Bool.or(Nat.is_eq(id, eos), turn_end(eos, id))
 
 # an answer's last token as the conversation keeps it: a stop token is not kept
 def pend_of(+eos: Nat, +tok: Nat) -> Maybe<&2, Nat>:

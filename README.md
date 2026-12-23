@@ -6,7 +6,7 @@
   <a href="https://github.com/nuxyel/llama.bend/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/nuxyel/llama.bend/ci.yml?branch=main&style=flat-square&label=ci&labelColor=4d4a44&color=7e9a5e" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b83b5?style=flat-square&labelColor=4d4a44" alt="MIT license"></a>
   <a href="https://bend-lang.com"><img src="https://img.shields.io/badge/Bend-2.0.40-8b83b5?style=flat-square&labelColor=4d4a44" alt="Bend 2.0.40"></a>
-  <img src="https://img.shields.io/badge/laws%20proved-26-7e9a5e?style=flat-square&labelColor=4d4a44" alt="26 laws proved">
+  <img src="https://img.shields.io/badge/laws%20proved-28-7e9a5e?style=flat-square&labelColor=4d4a44" alt="28 laws proved">
 </p>
 
 **llama.bend** runs Llama-architecture language models in [Bend 2](https://bend-lang.com): SmolLM2-135M, SmolLM2-360M
@@ -21,7 +21,7 @@ llama.bend is models and inference: loading the weights, the forward pass, the K
 Training them is out of its scope: that is [BendTorch](https://github.com/nuxyel/bendtorch)'s, which fine-tunes
 SmolLM2-135M and 360M against PyTorch in Bend 2.
 
-<p align="center"><img src="docs/media/deck/frames/01-title.webp" alt="llama.bend v1.5: 26 laws proved, 3 models in one package, 0 different tokens against transformers" width="90%"></p>
+<p align="center"><img src="docs/media/deck/frames/01-title.webp" alt="llama.bend v1.8: 28 laws proved, 4 models in one package, 0 different tokens against transformers" width="90%"></p>
 
 ## 01 · A weight in the wrong place is a type error
 
@@ -99,38 +99,39 @@ whose top-k candidates are also the top-k of `transformers`' logits for the same
 
 ## 04 · How it compares
 
-<p align="center"><img src="docs/media/deck/frames/02-vs-references.webp" alt="SmolLM2-1.7B, ms per token over 128 tokens: llama.cpp 329 and 101, transformers 241 and 130, candle 298 and 300, llama.bend 869 and 294, on 1 and 16 threads" width="90%"></p>
+<p align="center"><img src="docs/media/deck/frames/02-vs-references.webp" alt="SmolLM2-1.7B, ms per token over 128 tokens: llama.cpp 325 and 101, transformers 235 and 142, candle 297 and 302, llama.bend 876 and 174, on 1 and 16 threads" width="90%"></p>
 
-<p align="center"><img src="docs/media/deck/frames/03-three-models.webp" alt="ms per token for the three models on 1 and 16 threads, llama.bend next to transformers, llama.cpp and candle" width="90%"></p>
+<p align="center"><img src="docs/media/deck/frames/03-three-models.webp" alt="ms per token for the four models on 1 and 16 threads, llama.bend next to transformers, llama.cpp and candle" width="90%"></p>
 
-<p align="center"><img src="docs/media/deck/frames/04-flat-cost.webp" alt="Over 512 tokens a token costs about the same: growth per cached position between 0.03 and 0.15 ms" width="90%"></p>
+<p align="center"><img src="docs/media/deck/frames/04-flat-cost.webp" alt="Over 512 tokens a token costs a little more: growth per cached position between 0.04 and 0.13 ms" width="90%"></p>
 
-<p align="center"><img src="docs/media/deck/frames/05-startup.webp" alt="SmolLM2-1.7B, load and generate one token: llama.bend 3.6 s, the others 0.8 to 3.5 s; peak memory 6.8 GB, the lowest" width="90%"></p>
+<p align="center"><img src="docs/media/deck/frames/05-startup.webp" alt="SmolLM2-1.7B, load and generate one token: llama.bend 3.2 s, the others 0.7 to 3.4 s; peak memory 6.9 GB, the lowest" width="90%"></p>
 
-Every system generates the same tokens. On the 1.7B llama.bend is 2.6 times slower than llama.cpp on one thread and
-2.9 times on 16; on the 135M, 3.2 and 3.9 times; on the 360M, 3.0 and 3.6 (2026-11-12, Bend 2.0.40, an idle machine).
-Loading the 1.7B and generating one token takes 3.6 s, about what `transformers` and candle take (66 s before the
-loader moved to `bend-ml-binary-read`). The machine, the versions and every number are in
+Every system generates the same tokens. On the 1.7B llama.bend is 2.7 times slower than llama.cpp on one thread and
+1.7 times on 16; on the 135M, 2.6 and 2.0 times; on the 360M, 2.6 and 1.7; on the Llama 3.2 1B, 2.7 and 1.6
+(2026-12-21, v1.8.0, Bend 2.0.40, an idle machine). On 16 threads it is faster than candle on the three SmolLM2 sizes
+and than `transformers` on the 135M. Loading the 1.7B and generating one token takes 3.2 s, about what `transformers`
+and candle take, with the lowest peak memory of the four. The machine, the versions and every number are in
 [`BENCHMARK.md`](BENCHMARK.md).
 
-Against the tables this page had until then (2026-11-01, v1.4.1's code on Bend 2.0.39), one thread is 29 to 36%
-faster and 16 threads are the same: the 135M went from 118 to 76 ms per token on one thread, the 360M from 272 to
-192, the 1.7B from 1233 to 869. Most of it is v1.5.0's dot product, unrolled by four with the same bits
-(`bend-ml-tensor-array@0.1.19.0`); the rest is Bend 2.0.40 and generation no longer keeping the activations it never
-reads.
+Since v1.7.0 each layer works on arrays instead of lists. Against v1.6.0 in the same night's rounds, a token on 16
+threads takes 51%, 53% and 42% less (135M, 360M, 1.7B: 54.6 → 27.0, 102 → 48.2 and 299 → 174 ms), and on one thread
+12% and 7% less on the two small models. On one thread the 1.7B came out 8% slower that night (812 → 876 ms), but a
+second idle round right after put the two 1.1% apart with the same cycles: on one thread the 1.7B is almost all
+weight products, which the arrays do not touch.
 
 A prompt runs through each layer in one pass (`llama/prompt.bend`), with the bits of the position-by-position path
-it replaced: the first token of a 77-token prompt comes after 1.5 s on the 135M on one thread (4.7 s before), 3.9 s
-on the 360M (12.7 s) and 18 s on the 1.7B (65 s); on 16 threads after 1.0, 2.0 and 6.4 s (3.9, 7.2 and 20.8). In a
+it replaced, and since v1.7.1 the pass works on arrays too: the first token of a 77-token prompt comes after 1.1 s on
+the 135M on one thread (4.7 s by position, 1.5 s with v1.6.0), 3.2 s on the 360M (12.7, 3.9) and 16 s on the 1.7B
+(65, 18); on 16 threads after 0.55, 1.3 and 5.1 s (3.9, 7.2 and 20.8 by position; 0.99, 2.0 and 6.5 with v1.6.0). In a
 conversation the caches stay, and a later turn's first token comes 2.4 to 6.7 times sooner than from the
 conversation run again: a second turn answers after 0.32 s on the 135M-Instruct on 16 threads instead of 0.78 s,
 and after 1.9 s on the 1.7B-Instruct instead of 4.8 s. I did not measure the other systems' time to the first
 token.
 
-16 threads is not the fastest count for the two small models. On 8 threads the 135M takes 45.7 ms per token and on 4
-the 360M takes 89.5, against 54.6 and 99.6 on 16; two threads now use two bands (52.2 ms on the 135M, where they used
-to run on one core at 76.3). The table from 1 to 22 threads is in [`BENCHMARK.md`](BENCHMARK.md), and section 05
-says how to ask for a count.
+16 threads is not the fastest count for the two small models: on 12 threads the 135M takes 23.6 ms per token and the
+360M 45.3, against 26.1 and 47.3 on 16, and two threads now halve the one-thread token on every model. The table from
+1 to 22 threads is in [`BENCHMARK.md`](BENCHMARK.md), and section 05 says how to ask for a count.
 
 Bend 2.0.40 against 2.0.39 on the same commit, by `scripts/bench_compare.sh` on 2026-11-12 (the 135M, 128 tokens, 5
 alternated rounds): 79.1 against 82.5 ms on one thread and 60.1 against 58.9 on 16, 4.1% faster and 2.0% slower, both
@@ -166,37 +167,42 @@ make check   # the laws (--verdict), the rejected programs, then every test abov
 ```
 
 Greedy is the default and `temperature 0` is greedy too. A seed gives the same tokens on every run, on one thread as
-on all of them (nothing is kept between draws). `--chat` wraps the prompt in SmolLM2-Instruct's template (default system message, then the user turn, then the
-assistant's) and stops at `<|im_end|>`; it takes the sampling settings after the token count as well. It is for the
+on all of them (nothing is kept between draws). `--chat` wraps the prompt in the model's chat template (SmolLM2-Instruct's:
+default system message, then the user turn, then the assistant's; Llama 3.2-Instruct's: a system turn with the date)
+and stops at the end of the turn (`<|im_end|>`, or `<|eot_id|>` and `<|eom_id|>`); it takes the sampling settings after the token count as well. It is for the
 instruct checkpoints: a base model only continues the template's text. With `-` in place of the message, every line
 of the standard input is a user turn of one conversation. The caches stay between the turns: a turn's ids go
 through the layers in one pass on top of them and the answer follows, so the conversation before it is never run
 again. It ends with the input, or when the caches are full (2048 positions, or `GEN_CTX`).
 
 The runtime uses every hardware thread unless told otherwise, and that is not always the fastest count. On my
-machine (6 performance cores, 22 threads) the 135M is fastest on 8 threads, 16% faster than on 16 and 20% faster than
-on all 22; the 360M on 4, 10% and 15% faster; the 1.7B wants 12 or more ([`NOTES.md`](NOTES.md), 2026-11-12). Runtime
+machine (6 performance cores, 22 threads) the 135M is about as fast on 4 to 12 threads, and 10% faster on 12 than on
+16 and 18% faster than on all 22; the 360M is fastest on 12, 4% and 14% faster; the 1.7B wants 12 or more
+([`BENCHMARK.md`](BENCHMARK.md), 2026-12-21, v1.8.0). Runtime
 options go between `+RTS` and `-RTS`, before the program's arguments:
 `./gen +RTS --threads 8 -RTS data/smollm2-135m "Once upon a time" 32`. On a processor with two kinds of cores it
 also pays to keep the process on the fast ones: on mine, `taskset -c 0-11 ./gen +RTS --threads 8 -RTS ...` (the
-performance cores' twelve threads) takes 7% less per token on the 135M and 9% less on the 360M than 8 threads left
-to the system.
+performance cores' twelve threads) took 7% less per token on the 135M and 9% less on the 360M than 8 threads left
+to the system (2026-11-12, with each layer on lists; not measured again).
 
 The other models are one variable away: `make prep check MODEL=smollm2-360m`, or `MODEL=smollm2-1.7b`, and each
 one's instruct checkpoint (`MODEL=smollm2-360m-instruct`).
 Llama 3.2 1B, read from the open mirror `unsloth/Llama-3.2-1B` (2.5 GB): `make prep check-llama3 MODEL=llama3.2-1b`
 runs its tokenizer (in Bend, against `tokenizers`), one layer, the forward pass and twelve generations against
-`transformers`; its config adds Llama 3's RoPE scaling and its own end-of-text id, the layers are the same code. No
-chat template and no benchmark for it yet.
+`transformers`; its config adds Llama 3's RoPE scaling and its own end-of-text id, the layers are the same code. Its
+instruct checkpoint (`unsloth/Llama-3.2-1B-Instruct`): `make prep check-llama3-chat MODEL=llama3.2-1b-instruct` runs
+Llama 3.2's chat template, written in Bend, through twelve chat prompts and three conversations of three turns
+against `transformers`. The template writes the day into its system message; `GEN_DATE` sets it (26 Jul 2024 by
+default, the template's own when it has no clock), so a run is the same on any day.
 Every loader reads the downloaded `model.safetensors` itself, so `make prep` writes no copy of the weights;
 `make prep F32=1` also writes the F32 copies (`w/<name>.bin`, 6.4 GB for the 1.7B) that `bend-ml-llama@0.2.0.0`'s
 loader reads.
 `reference/models.py` pins each one to a revision. In your own Bend program:
 
 ```python
-import bend-ml-llama@0.4.0.0/main.bend as M   # config, layers, model, loader, laws
-import bend-ml-llama@0.4.0.0/tok.bend as K    # the tokenizer and the chat template
-import bend-ml-llama@0.4.0.0/gen.bend as G    # generation, and a conversation that keeps its caches
+import bend-ml-llama@0.4.1.0/main.bend as M   # config, layers, model, loader, laws
+import bend-ml-llama@0.4.1.0/tok.bend as K    # the tokenizer and the chat template
+import bend-ml-llama@0.4.1.0/gen.bend as G    # generation, and a conversation that keeps its caches
 ```
 
 `make bench` is a one-command benchmark for optimization loops: it builds the generator with the `bend` on your PATH,
@@ -213,15 +219,16 @@ Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) (pull reques
 
 ## 06 · Limits
 
-- **Slower than the references** ([`BENCHMARK.md`](BENCHMARK.md), 2026-11-12, Bend 2.0.40). On the 1.7B over 128
-  tokens at 16 threads, llama.bend takes 294 ms per generated token, `transformers` 130 and llama.cpp 101; on one
-  thread, 0.87 s against 0.24 and 0.33. On the two small models a token costs 3 to 4 times llama.cpp's. The cost of a
-  token barely grows with the position (0.15 ms per cached position at most). What remains is the weight products.
-  Loading the 1.7B and generating one token takes 3.6 s, against 3.5 s for `transformers` and 0.8 s for llama.cpp.
-  Peak memory 6.8 GB, on one thread as on 16, the lowest of the four.
+- **Slower than the references** ([`BENCHMARK.md`](BENCHMARK.md), 2026-12-21, v1.8.0, Bend 2.0.40). On the 1.7B over
+  128 tokens at 16 threads, llama.bend takes 174 ms per generated token, `transformers` 142 and llama.cpp 101; on one
+  thread, 0.88 s against 0.24 and 0.33. On every model a token costs 2.6 to 2.7 times llama.cpp's on one thread and
+  1.6 to 2.0 times on 16. The cost of a token grows a little with the position (0.13 ms per cached position at most;
+  on the 135M at 16 threads the last quarter of 512 tokens costs about twice the first). What remains is the weight products.
+  Loading the 1.7B and generating one token takes 3.2 s, against 3.4 s for `transformers` and 0.7 s for llama.cpp.
+  Peak memory 6.9 GB at 16 threads, the lowest of the four.
 - **More threads are not always faster.** The runtime takes every hardware thread unless told otherwise, and on my
-  22-thread machine a token of the 135M and of the 360M takes 26% and 17% longer that way than on their fastest
-  counts, 8 and 4 (section 05). I measured this on one processor, with performance and efficiency cores; the rule that cuts the
+  22-thread machine a token of the 135M and of the 360M takes 22% and 16% longer that way than on their fastest
+  count, 12 (section 05; 2026-12-21, v1.8.0). I measured this on one processor, with performance and efficiency cores; the rule that cuts the
   model into bands by thread count was chosen there.
 - **The GPU path is slower than the CPU** (idle machine, 2026-11-07, Bend 2.0.40, [`NOTES.md`](NOTES.md)). With the products on an RTX
   4050 Laptop, over 128 tokens by the program's own clock, the 135M takes 182 ms per token and the 360M 228, against 60.1
@@ -243,7 +250,7 @@ Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) (pull reques
 
 | Path | What |
 |---|---|
-| [`llama/`](llama/) | the package `bend-ml-llama`: config, layers, model, loader and laws (`main.bend`), the tokenizer and chat template (`tok.bend`, `unicode.bend`), the prompt in one pass (`prompt.bend`), the generation loop (`gen.bend`) and the entry that publishes them together (`package.bend`), on BendHub as `bend-ml-llama@0.4.0.0`; beside them, the fast loader the demos use (`load.bend`) |
+| [`llama/`](llama/) | the package `bend-ml-llama`: config, layers, model, loader and laws (`main.bend`), the tokenizer and chat template (`tok.bend`, `unicode.bend`), the prompt in one pass (`prompt.bend`), the generation loop (`gen.bend`) and the entry that publishes them together (`package.bend`), on BendHub as `bend-ml-llama@0.4.1.0`; beside them, the fast loader the demos use (`load.bend`) |
 | [`llama/gpu.bend`](llama/gpu.bend) | generation with the products on the GPU (bend-ml-tensor-gpu), outside the package and its laws |
 | [`demo/`](demo/) | programs on the package: `gen.bend` (generation: greedy, sampled, a chat turn or a conversation), `gen_gpu.bend` (greedy on the GPU), `hello.bend` (the smallest one, on the package's files alone), and `tok.bend`, `forward.bend`, `layer_test.bend` and `sample_test.bend` (what the tests read) |
 | [`tests/`](tests/) | programs that must not compile |

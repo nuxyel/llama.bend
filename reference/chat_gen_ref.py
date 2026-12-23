@@ -4,15 +4,15 @@
   reference/.venv/bin/python reference/chat_gen_ref.py
 
 Writes data/<MODEL>/test/chat_gen.json: for every message of MESSAGES as one user turn (the template's default
-system message first, the assistant's turn opened), the prompt ids, the N_NEW generated ids (fewer if <|im_end|>, id
-2, or the end-of-text token, id 0, comes first: generation stops after either, as demo/gen.bend --chat does), the
+system message first, the assistant's turn opened), the prompt ids, the N_NEW generated ids (fewer if a turn's end or
+the end-of-text token comes first, models.chat_stops: generation stops after either, as demo/gen.bend --chat does), the
 logit of each chosen id and the decoded text (prompt and answer, special tokens skipped).
 
 An instruct checkpoint answers the message; a base model continues the template's text as it would any other.
 """
 import json, os
 import torch
-from models import CHAT_TEMPLATE, HF, T_DIR as OUT
+from models import HF, T_DIR as OUT, chat_kwargs, chat_stops, end_of_text
 
 N_NEW = 32
 MESSAGES = [
@@ -38,11 +38,11 @@ def main():
     tok = AutoTokenizer.from_pretrained(HF)
     cases = []
     for msg in MESSAGES:
-        ids = list(tok.apply_chat_template([{"role": "user", "content": msg}], chat_template=CHAT_TEMPLATE,
-                                           add_generation_prompt=True, tokenize=True, return_dict=False))
+        ids = list(tok.apply_chat_template([{"role": "user", "content": msg}], add_generation_prompt=True,
+                                           tokenize=True, return_dict=False, **chat_kwargs()))
         with torch.no_grad():
             g = model.generate(torch.tensor([ids]), do_sample=False, max_new_tokens=N_NEW, output_logits=True,
-                               return_dict_in_generate=True, eos_token_id=[0, 2], pad_token_id=0)
+                               return_dict_in_generate=True, eos_token_id=chat_stops(), pad_token_id=end_of_text())
         new = g.sequences[0, len(ids):].tolist()
         logits = [float(lg[0, i]) for lg, i in zip(g.logits, new)]
         text = tok.decode(ids + new, skip_special_tokens=True)

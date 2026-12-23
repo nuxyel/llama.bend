@@ -17,7 +17,7 @@ always encode back (`template` is then false from the next turn on).
 """
 import json, os
 import torch
-from models import CHAT_TEMPLATE, HF, T_DIR as OUT
+from models import HF, T_DIR as OUT, chat_kwargs, chat_stops, end_of_text, llama3, turn_end
 
 N_NEW = 24
 CONVERSATIONS = [
@@ -34,10 +34,12 @@ def main():
     tok = AutoTokenizer.from_pretrained(HF)
 
     def template(messages):
-        return list(tok.apply_chat_template(messages, chat_template=CHAT_TEMPLATE, add_generation_prompt=True,
-                                            tokenize=True, return_dict=False))
+        return list(tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=True, return_dict=False,
+                                            **chat_kwargs()))
 
-    nl = tok.encode("\n", add_special_tokens=False)
+    # what follows a turn's end before the next turn: SmolLM2's template writes "\n", Llama 3's nothing
+    nl = [] if llama3() else tok.encode("\n", add_special_tokens=False)
+    end = turn_end()
     out = []
     for conv in CONVERSATIONS:
         messages, turns, kept = [], [], []
@@ -47,19 +49,19 @@ def main():
             if turns:
                 # the last answer's turn closed, then this message's turn and the assistant's opening: the template
                 # of the message alone, past its default system message
-                ids = kept + [2] + nl + alone[alone.index(2) + 1 + len(nl):]
+                ids = kept + [end] + nl + alone[alone.index(end) + 1 + len(nl):]
             else:
                 ids = alone
             same = ids == template(messages)
             with torch.no_grad():
                 g = model.generate(torch.tensor([ids]), do_sample=False, max_new_tokens=N_NEW, output_logits=True,
-                                   return_dict_in_generate=True, eos_token_id=[0, 2], pad_token_id=0)
+                                   return_dict_in_generate=True, eos_token_id=chat_stops(), pad_token_id=end_of_text())
             new = g.sequences[0, len(ids):].tolist()
             logits = [float(lg[0, i]) for lg, i in zip(g.logits, new)]
             answer = tok.decode(new, skip_special_tokens=True)
             turns.append({"message": msg, "ids": ids, "gen": new, "logits": logits, "answer": answer, "template": same})
             messages.append({"role": "assistant", "content": answer})
-            kept = ids + [i for i in new if i not in (0, 2)]
+            kept = ids + [i for i in new if i not in chat_stops()]
             print(f"{msg!r}: {len(ids)} ids{'' if same else ' (not the template of the texts)'}, {len(new)} new, {answer!r}")
         out.append({"n": N_NEW, "turns": turns})
     with open(os.path.join(OUT, "chat_turns.json"), "w") as f:

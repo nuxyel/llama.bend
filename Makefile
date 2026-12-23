@@ -9,7 +9,7 @@ PY := reference/.venv/bin/python
 # gpu.bend (an unsafe primitive of Base) stay outside
 PKG := llama/main.bend llama/unicode.bend llama/tok.bend llama/tok3.bend llama/prompt.bend llama/gen.bend llama/package.bend
 
-.PHONY: setup setup-bend fetch prep prep-bend check-prep laws check check-llama3 bits bench bench-gpu media lint
+.PHONY: setup setup-bend fetch prep prep-bend check-prep laws check check-llama3 check-llama3-chat bits bench bench-gpu media lint
 
 setup:            ## install the pinned Bend and Lean if missing, create the Python venv
 	scripts/setup.sh
@@ -81,6 +81,17 @@ check-llama3-run:
 	bend demo/gen.bend -o .scratch/gen
 	$(PY) reference/test_gen.py .scratch/gen
 	$(PY) reference/test_prompt.py .scratch/gen
+
+check-llama3-chat: ## Llama 3.2 1B Instruct (`make prep MODEL=llama3.2-1b-instruct` first: 2.5 GB down): its chat template with the date, twelve chat prompts and conversations of three turns with their caches kept, against transformers
+	$(MAKE) --no-print-directory check-llama3-chat-run MODEL=llama3.2-1b-instruct
+
+check-llama3-chat-run:
+	mkdir -p .scratch
+	bend demo/gen.bend -o .scratch/gen
+	[ -f $(DIR)/test/chat_gen.json ] || $(PY) reference/chat_gen_ref.py
+	$(PY) reference/test_chat_gen.py .scratch/gen
+	[ -f $(DIR)/test/chat_turns.json ] || $(PY) reference/chat_turns_ref.py
+	$(PY) reference/test_chat_turns.py .scratch/gen
 
 bits:             ## forward and gen give the same bits as the saved ones ($(DIR)/test/bits/; `bits.py save` writes them)
 	mkdir -p .scratch
