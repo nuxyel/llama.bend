@@ -12,8 +12,9 @@ PyTorch: all four models give the same greedy tokens as `transformers` in the
 - Bend: **2.0.40** · License: MIT · Depends on `bend-ml-tensor-array@0.1.20.0`.
 - `bend llama/main.bend --verdict` → `ALL PROOFS CHECK` (no `@unsafe`, no `?TODO`, no axioms).
 
-On BendHub as `bend-ml-llama@0.4.0.0`, which runs Llama 3.2 1B too: `Cfg` has two more fields (`rs`, Llama 3's RoPE
+On BendHub as `bend-ml-llama@0.4.1.0`. 0.4.0.0 runs Llama 3.2 1B too: `Cfg` has two more fields (`rs`, Llama 3's RoPE
 scaling, and `eos`), so a program that builds a `Cfg` by hand changes, and `tok3.bend` is Llama 3's tokenizer.
+0.4.1.0 adds Llama 3.2-Instruct's chat template (`tok3.bend`) and its end of a turn (`turn_end` in `gen.bend`).
 0.3.1.0 runs generation's layer (`block_gen`) and the logits' product on arrays instead of lists, and 0.3.2.0 the
 prompt's pass (`prompt.bend`), with the same API and the same bits as 0.3.0.0. A local copy works the same way (`import ./llama/main.bend as M`, as the
 programs in `demo/` do with `../llama/main.bend`).
@@ -21,7 +22,7 @@ programs in `demo/` do with `../llama/main.bend`).
 ```python
 import Base
 import bend-ml-tensor-array@0.1.20.0/main.bend as TA
-import bend-ml-llama@0.4.0.0/main.bend as M
+import bend-ml-llama@0.4.1.0/main.bend as M
 
 # one position: token tok at position t, with the caches of positions 0..t-1 (one per layer) and room for cap
 # positions; room is the proof that t < cap (M.step_room gives it to a loop that keeps t + steps left = cap)
@@ -109,9 +110,9 @@ Since 0.3.0.0 the package holds what a program needs to go from a prompt to toke
 
 ```python
 import Base
-import bend-ml-llama@0.4.0.0/main.bend as M
-import bend-ml-llama@0.4.0.0/tok.bend as K
-import bend-ml-llama@0.4.0.0/gen.bend as G
+import bend-ml-llama@0.4.1.0/main.bend as M
+import bend-ml-llama@0.4.1.0/tok.bend as K
+import bend-ml-llama@0.4.1.0/gen.bend as G
 
 # n greedy tokens after a prompt, one id per line (dir: a model directory prepared by llama.bend's reference/prep.py)
 def run(+dir: String, prompt: String, n: Nat) -> IO(Unit):
