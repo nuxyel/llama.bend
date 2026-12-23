@@ -2290,3 +2290,14 @@ so I measured it.
   run again as one prompt, sampled too. `make check` on the 135M, the 135M-Instruct's chat tests and
   `make check-llama3` pass unchanged.
 - **Left of L8.** Nothing but a release: the BENCHMARK has the 1B since this morning's idle run.
+
+## 2026-12-22: bend-ml-llama 0.4.1.0 on BendHub
+
+- Release checks on devel: `make laws` (every file `ALL PROOFS CHECK`, the bad programs rejected), `make check` on
+  the 135M, `make bits` on 16 threads and on one (every output identical), the 360M's twelve generations,
+  `make check-llama3`, `make check-llama3-chat` and the 135M-Instruct's chat tests: 0 failures.
+- Published from `llama/` (`0x28d4b52339c956db4dde62d14b4c6fab`; the first try timed out uploading and published
+  nothing): Llama 3.2-Instruct's chat template and `turn_end`, functions added, nothing changed, so a minor of the
+  fourth number. Checked from a folder outside the repository: `demo/hello.bend` on the published package prints
+  transformers' 128 tokens on the 135M, and the published `tok3.bend`'s `chat` gives `apply_chat_template`'s ids for
+  two conversations (one with a system message, one with three turns, trimmed content and non-ASCII text).
