@@ -2301,3 +2301,8 @@ so I measured it.
   fourth number. Checked from a folder outside the repository: `demo/hello.bend` on the published package prints
   transformers' 128 tokens on the 135M, and the published `tok3.bend`'s `chat` gives `apply_chat_template`'s ids for
   two conversations (one with a system message, one with three turns, trimmed content and non-ASCII text).
+
+## 2026-12-22: v1.9.0
+
+- PR #25, CI green, merged as 5784cdd, tag `v1.9.0`, GitHub release: Llama 3.2 1B Instruct's chat template in Bend,
+  `bend-ml-llama@0.4.1.0`, and BENCHMARK and the README on the idle run of v1.8.0.
